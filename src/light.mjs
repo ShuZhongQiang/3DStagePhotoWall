@@ -188,15 +188,17 @@ export function platform(a, pixels, p) {
     rh = rw * 0.155
   c.translate(w / h / 2, 0.75)
   c.globalCompositeOperation = look.blend
-  // A film-reel turntable under the portrait.
+  // A film-reel turntable under the portrait. Halo and stroke are kept a
+  // notch dimmer than the portrait so the hero stays the brightest element.
+  const ringDim = 0.82
   for (const [x, y, rx, ry, rgb, energy] of look.halo)
-    aura(c, rw * x, y, rw * rx, rh * ry, rgb, energy)
+    aura(c, rw * x, y, rw * rx, rh * ry, rgb, energy * ringDim)
   const g = c.createLinearGradient(-rw, 0, rw, 0)
   for (const [i, color] of look.stroke) g.addColorStop(i, color)
   c.strokeStyle = g
   function arc(r, l, b, x = 0, y = tau) {
     c.lineWidth = l
-    c.globalAlpha = b
+    c.globalAlpha = b * ringDim
     c.beginPath()
     c.ellipse(0, 0, rw * r, rh * r, 0, x, y)
     c.stroke()

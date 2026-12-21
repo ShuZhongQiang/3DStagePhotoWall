@@ -50,7 +50,7 @@ async function start() {
     if (running) {
       time += dt
       if (mode === 'film') time %= options.duration
-      if (now - paint >= (mode === 'frame' && options.eco ? 43 : 15)) dirty = true
+      if (now - paint >= (mode === 'frame' && options.eco ? 1000 / 30 - 1.5 : 15)) dirty = true
     }
     if (!dirty) return
     dirty = false

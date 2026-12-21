@@ -124,8 +124,7 @@ export function editor(app) {
     $('#reset').onclick = () => {
       Object.assign(app.project.options, defaults)
       app.setTheme(defaults.theme)
-      app.stage.zoom = 1
-      app.stage.drag = 0
+      app.stage.resetMotion()
       refresh()
       settings()
     }
@@ -396,6 +395,8 @@ export function editor(app) {
       export: '导出视频',
     }[tab]
     if (!panel.open) panel.showModal()
+    panel._cancelClose?.()
+    document.body.classList.remove('quiet')
     body.replaceChildren()
     body.scrollTop = 0
     if (tab === 'photos') photos()

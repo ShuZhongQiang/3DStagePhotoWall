@@ -12,6 +12,7 @@
   <body>
     <main id="stage" aria-label="3D 照片墙">
       <canvas id="screen" aria-label="照片舞台，拖动旋转，点击照片放大"></canvas>
+      <div id="curtain" aria-hidden="true"></div>
       <div id="clock" hidden><time></time><span></span></div>
       <div id="loading"><img src="./src/orbit.svg" alt="" /><span>时光环廊</span></div>
     </main>
@@ -23,14 +24,14 @@
         <button data-mode="frame" aria-pressed="false"><i data-icon="monitor"></i>摆台模式</button>
       </nav>
       <div class="top-actions">
-        <button id="fullscreen" class="icon-btn" title="沉浸全屏 (F)" aria-label="沉浸全屏">
+        <button id="fullscreen" class="icon-btn glass" title="沉浸全屏 (F)" aria-label="沉浸全屏">
           <i data-icon="expand"></i>
         </button>
         <button data-open="export" class="primary"><i data-icon="download"></i>导出视频</button>
       </div>
     </header>
     <footer class="chrome">
-      <button class="manage" data-open="photos">
+      <button class="manage glass" data-open="photos">
         <span id="stack"></span>
         <span class="text-pair"><b>照片管理</b><small id="count"></small></span>
         <i data-icon="up"></i>
@@ -50,7 +51,7 @@
         </button>
         <span id="hint" hidden></span>
       </div>
-      <div class="tools">
+      <div class="glass tools">
         <button data-open="music"><i data-icon="music"></i>音乐</button>
         <span></span>
         <button data-open="settings"><i data-icon="tune"></i>调节</button>

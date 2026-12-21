@@ -5,31 +5,111 @@ const smooth = (t, a, b) => {
   const k = clamp((t - a) / (b - a))
   return k * k * (3 - 2 * k)
 }
+// Fast arrival, long settle: used for the gathering rush so the four acts do
+// not all share one soft curve.
+const easeOut = (k) => 1 - (1 - k) ** 4
 const noise = (n) => Math.sin(n * 123.354 + 45.33) * 0.5 + 0.5
+
+// Area under a smoothstep ramp from a to b, integrated up to t. Subtracting
+// two ramps turns `t` into a clock that pauses between the gathering and the
+// layer drift, leaving a deliberate beat of stillness instead of a slow drift.
+const rampArea = (t, a, b) => {
+  if (t <= a) return 0
+  if (t >= b) return t - (a + b) / 2
+  const k = (t - a) / (b - a)
+  return (b - a) * (k ** 3 - k ** 4 / 2)
+}
+const heldClock = (t) =>
+  t - (rampArea(t, 3.25, 3.6) - rampArea(t, 7.1, 7.45))
 
 // Stateless film timeline. Playback, scrubbing and frame-by-frame video export
 // sample identical transforms, independently of the display refresh rate.
-export function sequence(time, mode, options) {
+export function sequence(time, mode, options, reduced = false) {
   const { duration, speed } = options
   const film = mode === 'film',
     calm = mode === 'frame'
   const t = film ? clamp(time / duration) * 15 : time
   const open = film ? smooth(t, 0.22, 2.25) * (1 - smooth(t, 13.35, 14.92)) : 1
-  const gather = film ? smooth(t, 0.6, 3.35) * (1 - smooth(t, 12.85, 14.8)) : 1
+  const gather = film ? easeOut(clamp((t - 0.6) / 2.75)) * (1 - smooth(t, 12.85, 14.8)) : 1
   const layers = film ? smooth(t, 7.8, 10.35) * (1 - smooth(t, 12.85, 14.6)) : calm ? 0.34 : 0.48
-  const travel = film ? t + smooth(t, 1, 3) * 1.65 + smooth(t, 8, 10) * 1.68 : t * (calm ? 0.22 : 0.7)
-  const pulse = film ? Math.exp(-((t - 2.8) ** 2) * 3) + 0.72 * Math.exp(-((t - 9.5) ** 2) * 3) : 0
+  const travel = film
+    ? heldClock(t) + smooth(t, 1, 3) * 1.65 + smooth(t, 8, 10) * 1.68
+    : t * (calm ? 0.22 : 0.7)
+  // The second wave is deliberately softer than the opening one.
+  const pulse =
+    reduced || !film
+      ? 0
+      : Math.exp(-((t - 2.8) ** 2) * 3) + 0.56 * Math.exp(-((t - 9.5) ** 2) * 3)
   return { t, open, gather, layers, travel: travel * speed, pulse, film, calm }
+}
+
+// Shared scratch for projecting one card's four corners. Reusing it keeps
+// culled cards allocation-free and avoids rebuilding a closure per card.
+const corners = new Float64Array(12)
+const projected = {
+  a: 0,
+  x: 0,
+  y: 0,
+  z: 0,
+  scale: 0,
+  halfWidth: 0,
+  halfHeight: 0,
+  sinT: 0,
+  cosT: 0,
+  sinP: 0,
+  cosP: 0,
+  magnification: 0,
+  cr: 0,
+  sr: 0,
+  focus: 0,
+  radius: 0,
+}
+const byDepth = (a, b) => a.z - b.z
+const triple = () => new Float32Array(3)
+// Reusable card pool: the animation loop writes into the same items and
+// corner buffers every frame instead of allocating a closure and arrays per card.
+export function createWallCache() {
+  return { cells: [], pool: [] }
+}
+function acquire(cache, slot) {
+  let cell = cache.pool[slot]
+  if (!cell) {
+    cell = cache.pool[slot] = {
+      points: [triple(), triple(), triple(), triple()],
+      _mirror: [triple(), triple(), triple(), triple()],
+      mirror: null,
+      index: 0,
+      z: 0,
+      alpha: 0,
+      floor: 0,
+      brightness: 1,
+    }
+  }
+  return cell
+}
+
+function project(u, v, out, offset) {
+  const p = projected
+  const dx = (u * p.halfWidth * p.cosT - v * p.halfHeight * p.sinT) * p.scale
+  const dy = (v * p.halfHeight * p.cosT + u * p.halfWidth * p.sinT) * p.scale
+  const distance = Math.max(0.16, 1 - p.z - (dx * p.sinP * 0.85) / p.radius)
+  const px = ((p.x + dx * p.cosP) * p.magnification) / distance
+  const py = ((p.y + dy) * p.magnification) / distance
+  out[offset] = p.a / 2 + px * p.cr - py * p.sr
+  out[offset + 1] = p.focus + py * p.cr + px * p.sr
+  out[offset + 2] = distance
 }
 
 // Each row follows its own cylindrical orbit. Project all four corners of each
 // tangent plane so distant photos and their reflections share a vanishing point.
-export function wall(a, count, seq, options, drag = 0, zoom = 1) {
+export function wall(a, count, seq, options, drag = 0, zoom = 1, cache = null) {
   const { gather, layers, travel, pulse, calm } = seq
-  const items = [],
-    rows = options.rows
+  const items = cache ? cache.cells : []
+  if (cache) items.length = 0
+  const rows = options.rows
   const narrow = clamp((1.28 - a) / 0.8)
   const cellHeight = (0.417 - 0.058 * narrow) / rows
+  const halfHeight = cellHeight * 0.527
   const radius = Math.max(0.36, a * 0.49)
   const columns = Math.max(12, Math.round((tau * radius) / (cellHeight * 0.94)))
   const step = tau / columns
@@ -72,30 +152,62 @@ export function wall(a, count, seq, options, drag = 0, zoom = 1) {
       const x = radius * s * radial
       const z = (1 - c) * 0.85 + layers * (r1 - 0.5) * 0.042 + burst * (r1 - 0.54) * 0.5
       const y = shift - 0.057 * (1 - c) + layers * (r2 - 0.5) * 0.027 + (r1 - 0.5) * spread * 0.92
-      const halfHeight = cellHeight * 0.527
       const scale = 0.25 + settled * 0.75 + burst * seq.open * (0.3 + 0.74 * r2)
       const phi = theta + burst * (r3 - 0.5) * 3
       const tilt = (r1 - 0.5) * (burst * 1.7 + layers * 0.095)
-      const sinT = Math.sin(tilt),
-        cosT = Math.cos(tilt)
-      const cosP = Math.cos(phi),
-        sinP = Math.sin(phi)
-      function project(u, v) {
-        const dx = (u * halfWidth * cosT - v * halfHeight * sinT) * scale
-        const dy = (v * halfHeight * cosT + u * halfWidth * sinT) * scale
-        const distance = Math.max(0.16, 1 - z - (dx * sinP * 0.85) / radius)
-        const px = ((x + dx * cosP) * magnification) / distance
-        const py = ((y + dy) * magnification) / distance
-        return [a / 2 + px * cr - py * sr, focus + py * cr + px * sr, distance]
-      }
-      const points = [project(-1, -1), project(1, -1), project(1, 1), project(-1, 1)]
+      const p = projected
+      p.a = a
+      p.x = x
+      p.y = y
+      p.z = z
+      p.scale = scale
+      p.halfWidth = halfWidth
+      p.halfHeight = halfHeight
+      p.sinT = Math.sin(tilt)
+      p.cosT = Math.cos(tilt)
+      p.sinP = Math.sin(phi)
+      p.cosP = Math.cos(phi)
+      p.magnification = magnification
+      p.cr = cr
+      p.sr = sr
+      p.focus = focus
+      p.radius = radius
+      project(-1, -1, corners, 0)
+      project(1, -1, corners, 3)
+      project(1, 1, corners, 6)
+      project(-1, 1, corners, 9)
       if (
-        points.every((p) => p[0] < 0) ||
-        points.every((p) => p[0] > a) ||
-        points.every((p) => p[1] < 0) ||
-        points.every((p) => p[1] > 1)
+        (corners[0] < 0 && corners[3] < 0 && corners[6] < 0 && corners[9] < 0) ||
+        (corners[0] > a && corners[3] > a && corners[6] > a && corners[9] > a) ||
+        (corners[1] < 0 && corners[4] < 0 && corners[7] < 0 && corners[10] < 0) ||
+        (corners[1] > 1 && corners[4] > 1 && corners[7] > 1 && corners[10] > 1)
       )
         continue
+      let cell = null,
+        points
+      if (cache) {
+        cell = acquire(cache, items.length)
+        points = cell.points
+        points[0][0] = corners[0]
+        points[0][1] = corners[1]
+        points[0][2] = corners[2]
+        points[1][0] = corners[3]
+        points[1][1] = corners[4]
+        points[1][2] = corners[5]
+        points[2][0] = corners[6]
+        points[2][1] = corners[7]
+        points[2][2] = corners[8]
+        points[3][0] = corners[9]
+        points[3][1] = corners[10]
+        points[3][2] = corners[11]
+      } else {
+        points = [
+          [corners[0], corners[1], corners[2]],
+          [corners[3], corners[4], corners[5]],
+          [corners[6], corners[7], corners[8]],
+          [corners[9], corners[10], corners[11]],
+        ]
+      }
       const center = 1 - smooth(Math.abs(x), 0.055, 0.3)
       const alpha = clamp(
         smooth(seq.open, 0.015, 0.62) *
@@ -112,31 +224,64 @@ export function wall(a, count, seq, options, drag = 0, zoom = 1) {
       const floor = settled > 0.78 ? smooth(settled, 0.78, 0.99) * grounded : 0
       let mirror
       if (row === rows - 1 && floor > 0.004 && alpha > 0) {
-        const [tl, tr, br, bl] = points
         const lift = 0.003
-        const footL = [bl[0], bl[1] + lift, bl[2]],
-          footR = [br[0], br[1] + lift, br[2]]
         const kx = 0.42,
           ky = 0.5
-        mirror = [
-          [footL[0] + (footL[0] - tl[0]) * kx, footL[1] + (footL[1] - tl[1]) * ky, footL[2]],
-          [footR[0] + (footR[0] - tr[0]) * kx, footR[1] + (footR[1] - tr[1]) * ky, footR[2]],
-          footR,
-          footL,
-        ]
-      }
-      items.push({
-        points,
-        index,
-        z,
-        alpha,
-        floor: alpha * floor * 0.74,
-        mirror,
-        brightness: (calm ? 0.88 : 0.97) + pulse * 0.14,
-      })
+        const tl = points[0],
+          tr = points[1],
+          br = points[2],
+          bl = points[3]
+        const footLx = bl[0],
+          footLy = bl[1] + lift,
+          footRx = br[0],
+          footRy = br[1] + lift
+        if (cache) {
+          mirror = cell._mirror
+          mirror[0][0] = footLx + (footLx - tl[0]) * kx
+          mirror[0][1] = footLy + (footLy - tl[1]) * ky
+          mirror[0][2] = bl[2]
+          mirror[1][0] = footRx + (footRx - tr[0]) * kx
+          mirror[1][1] = footRy + (footRy - tr[1]) * ky
+          mirror[1][2] = br[2]
+          mirror[2][0] = footRx
+          mirror[2][1] = footRy
+          mirror[2][2] = br[2]
+          mirror[3][0] = footLx
+          mirror[3][1] = footLy
+          mirror[3][2] = bl[2]
+        } else {
+          const footL = [bl[0], bl[1] + lift, bl[2]],
+            footR = [br[0], br[1] + lift, br[2]]
+          mirror = [
+            [footL[0] + (footL[0] - tl[0]) * kx, footL[1] + (footL[1] - tl[1]) * ky, footL[2]],
+            [footR[0] + (footR[0] - tr[0]) * kx, footR[1] + (footR[1] - tr[1]) * ky, footR[2]],
+            footR,
+            footL,
+          ]
+        }
+      } else if (cache) mirror = null
+      const brightness = (calm ? 0.88 : 0.97) + pulse * 0.14
+      if (cache) {
+        cell.index = index
+        cell.z = z
+        cell.alpha = alpha
+        cell.floor = alpha * floor * 0.74
+        cell.mirror = mirror
+        cell.brightness = brightness
+        items.push(cell)
+      } else
+        items.push({
+          points,
+          index,
+          z,
+          alpha,
+          floor: alpha * floor * 0.74,
+          mirror,
+          brightness,
+        })
     }
   }
-  return items.sort((a, b) => a.z - b.z)
+  return items.sort(byDepth)
 }
 
 export function heroSize(a, photo, seq, options) {

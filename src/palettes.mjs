@@ -436,6 +436,8 @@ export const palettes = [
       '--stage-muted': '#6f4a33',
       '--stage-hover': 'rgba(42,22,13,.12)',
       '--stage-line': 'rgba(60,30,12,.22)',
+      '--glass-tint': '76%',
+      '--glass-blur': 'blur(26px) saturate(190%) brightness(0.58)',
     },
     backdrop: {
       base: '#f5e8d2',

@@ -15,15 +15,55 @@ export function interactions(app) {
     immersive = false
   const quiet = () => document.body.classList.contains('quiet')
 
+  // Dialogs enter with a keyframe and leave with a matching exit animation.
+  // Wrapping close() routes backdrop, Escape, cancel and lightbox closers
+  // through the same exit, and reopening cancels a close still in flight.
+  for (const modal of [viewer, panel]) {
+    const nativeClose = modal.close.bind(modal)
+    let timer = 0,
+      onEnd = null
+    const cancel = () => {
+      clearTimeout(timer)
+      timer = 0
+      if (onEnd) {
+        modal.removeEventListener('animationend', onEnd)
+        onEnd = null
+      }
+      modal.classList.remove('closing')
+    }
+    const finish = () => {
+      cancel()
+      nativeClose()
+    }
+    const closeAnimated = () => {
+      if (!modal.open || modal.classList.contains('closing')) return
+      modal.classList.add('closing')
+      if (app.reduced) return finish()
+      onEnd = (e) => {
+        if (e.target === modal) finish()
+      }
+      modal.addEventListener('animationend', onEnd)
+      timer = setTimeout(finish, 320)
+    }
+    modal._cancelClose = cancel
+    modal.close = closeAnimated
+    modal.addEventListener('cancel', (e) => {
+      e.preventDefault()
+      closeAnimated()
+    })
+  }
+
   function display(index) {
     const photos = app.project.photos
     shown = (index + photos.length) % photos.length
     $('#lightbox img').src = resolve(photos[shown].src)
     $('#lightbox span').textContent = shown + 1 + ' / ' + photos.length
+    viewer._cancelClose?.()
     if (!viewer.open) {
       app.pauseUI(true)
       viewer.showModal()
     }
+    document.body.classList.remove('quiet')
   }
   viewer.onclose = () => {
     app.pauseUI(false)
@@ -55,10 +95,17 @@ export function interactions(app) {
 
   function schedule() {
     clearTimeout(idle)
-    if (app.mode === 'frame' && !immersive && !panel.open && !viewer.open && app.playing)
-      idle = setTimeout(() => {
-        if (!panel.open && !viewer.open) document.body.classList.add('quiet')
-      }, 3800)
+    const auto =
+      (app.mode === 'frame' || app.mode === 'film') &&
+      !immersive &&
+      !panel.open &&
+      !viewer.open &&
+      app.playing
+    if (auto) idle = setTimeout(hideChrome, app.mode === 'film' ? 2800 : 3800)
+  }
+  function hideChrome() {
+    if (app.playing && !panel.open && !viewer.open && !immersive)
+      document.body.classList.add('quiet')
   }
   function reveal() {
     clearTimeout(hide)
@@ -66,6 +113,7 @@ export function interactions(app) {
       leave.hidden = false
       hide = setTimeout(() => (leave.hidden = true), 2200)
     } else {
+      clearTimeout(idle)
       document.body.classList.remove('quiet')
       schedule()
     }
@@ -123,27 +171,51 @@ export function interactions(app) {
     app.syncAudio()
     app.resetTimer()
   })
+  function applyMode(next) {
+    app.mode = next
+    app.time = next === 'film' ? 0 : 3
+    stage.resetMotion()
+    app.play(true)
+    app.resize()
+    wakeScreen()
+    if (next === 'frame') say('摆台播放中，轻触画面可唤出控制栏')
+  }
+  let switchToken = 0
   for (const b of $$('[data-mode]'))
-    b.onclick = () => {
-      if (app.mode !== b.dataset.mode) {
-        app.mode = b.dataset.mode
-        app.time = app.mode === 'film' ? 0 : 3
-        stage.zoom = 1
-        stage.drag = 0
-        app.play(true)
-        app.resize()
-        wakeScreen()
-        if (app.mode === 'frame') say('摆台播放中，轻触画面可唤出控制栏')
+    b.onclick = async () => {
+      const next = b.dataset.mode
+      if (app.mode === next) return schedule()
+      const token = ++switchToken
+      const curtain = $('#curtain')
+      if (app.reduced || !curtain) {
+        applyMode(next)
+        return schedule()
       }
+      // Cross-fade through the stage colour: old frame dims out, state
+      // switches underneath, then the new frame fades back in.
+      curtain.classList.add('on')
+      await new Promise((resolve) => setTimeout(resolve, 230))
+      if (token !== switchToken) return
+      applyMode(next)
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => {
+          if (token === switchToken) curtain.classList.remove('on')
+        }),
+      )
       schedule()
     }
-  document.addEventListener('pointerdown', schedule)
+  document.addEventListener('pointerdown', () => {
+    if (quiet()) document.body.classList.remove('quiet')
+    schedule()
+  })
   document.addEventListener('pointermove', () => {
     if (immersive) reveal()
+    else if (quiet()) reveal()
     else schedule()
   })
   panel.addEventListener('close', schedule)
   addEventListener('keydown', (e) => {
+    if (quiet() && e.key !== 'Escape') reveal()
     if (viewer.open) {
       if (['ArrowRight', 'ArrowLeft'].includes(e.key)) display(shown + (e.key === 'ArrowRight' ? 1 : -1))
       return
@@ -156,18 +228,25 @@ export function interactions(app) {
     }
     if (e.code === 'KeyF' && !e.ctrlKey && !e.metaKey) full(!immersive)
     if (e.code === 'Escape' && quiet()) full(false)
-    if (e.code === 'Home') app.replay()
+    if (e.code === 'Home') {
+      app.replay()
+      schedule()
+    }
     if (e.target.tagName !== 'INPUT' && ['ArrowRight', 'ArrowLeft'].includes(e.key)) {
       const dir = e.key === 'ArrowRight' ? 1 : -1
       if (app.mode === 'film') {
         app.time = clamp(app.time + dir, 0, app.project.options.duration)
         app.syncAudio()
-      } else stage.drag += dir * 0.18
+      } else {
+        // Keyboard steps are deliberate: drop any glide instead of inheriting it.
+        stage.dragVel = 0
+        stage.drag += dir * 0.18
+      }
       app.invalidate()
     }
   })
   const touches = new Map()
-  let moved, startX, startY, oldDistance, startedQuiet
+  let moved, startX, startY, oldDistance, startedQuiet, lastMoveAt = 0
   const distance = () => {
     const [a, b] = touches.values()
     return Math.hypot(a.x - b.x, a.y - b.y)
@@ -178,11 +257,15 @@ export function interactions(app) {
       startY = e.clientY
       moved = false
       startedQuiet = quiet()
+      stage.dragging = true
+      stage.dragVel = 0
+      lastMoveAt = performance.now()
     }
     canvas.setPointerCapture(e.pointerId)
     touches.set(e.pointerId, { x: e.clientX, y: e.clientY })
     if (touches.size > 1) {
       oldDistance = distance()
+      stage.dragVel = 0
       moved = true
     }
   }
@@ -196,23 +279,54 @@ export function interactions(app) {
     if (!moved) return
     if (touches.size > 1) {
       const d = distance()
-      if (oldDistance > 0) stage.zoom = clamp((stage.zoom * d) / oldDistance, 0.72, 1.48)
+      if (oldDistance > 0) {
+        const next = clamp((stage.zoomTarget * d) / oldDistance, 0.72, 1.48)
+        stage.zoomTarget = next
+        if (app.reduced) stage.zoom = next
+      }
       oldDistance = d
-    } else stage.drag += (dx / innerWidth) * 1.95
+    } else {
+      const delta = (dx / innerWidth) * 1.95
+      stage.drag += delta
+      if (!app.reduced && delta) {
+        const now = performance.now()
+        const elapsed = Math.max(8, now - lastMoveAt) / 1000
+        // Light smoothing so a single jittery sample does not define the glide.
+        stage.dragVel = clamp(stage.dragVel * 0.35 + (delta / elapsed) * 0.65, -14, 14)
+        lastMoveAt = now
+      }
+    }
     app.invalidate()
   }
-  canvas.onpointercancel = (e) => touches.delete(e.pointerId)
-  canvas.onpointerup = (e) => {
+  function release(e, cancelled = false) {
     touches.delete(e.pointerId)
+    if (touches.size) {
+      oldDistance = 0
+      return
+    }
+    stage.dragging = false
+    if (cancelled || app.reduced || performance.now() - lastMoveAt > 90) stage.dragVel = 0
+  }
+  canvas.onpointercancel = (e) => release(e, true)
+  canvas.onpointerup = (e) => {
+    release(e)
     if (moved || touches.size) return
+    stage.dragVel = 0
     if (startedQuiet || app.mode === 'frame') return reveal()
     const index = stage.hit(e.clientX / innerHeight, e.clientY / innerHeight)
     if (index !== undefined) display(index)
-    else app.play(!app.playing)
+    else {
+      app.play(!app.playing)
+      schedule()
+    }
   }
   canvas.onwheel = (e) => {
     e.preventDefault()
-    stage.zoom = clamp(stage.zoom * Math.exp(-e.deltaY * 0.00085), 0.72, 1.48)
+    const next = clamp(stage.zoomTarget * Math.exp(-e.deltaY * 0.00085), 0.72, 1.48)
+    stage.zoomTarget = next
+    if (app.reduced) stage.zoom = next
     app.invalidate()
   }
+  for (const id of ['#play', '#replay']) $(id).addEventListener('click', schedule)
+  schedule()
 }

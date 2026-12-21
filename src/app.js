@@ -11,7 +11,26 @@ import { exportPanel } from './export.js'
 initIcons()
 const stage = new Stage($('#screen'))
 const seek = $('#seek')
-let app = { stage, project: demo(), time: 3.38, mode: 'film', playing: true, images: [], paused: false }
+const motionQuery = matchMedia('(prefers-reduced-motion: reduce)')
+let reduced = motionQuery.matches
+// The opening (0–3.38s) is played in full once per browser; later visits land
+// on the settled wall. Reduced-motion visitors never autoplay.
+let intro = false
+try {
+  intro = !reduced && !localStorage.getItem('seen-film')
+} catch {
+  intro = false
+}
+let app = {
+  stage,
+  project: demo(),
+  time: intro ? 0 : 3.38,
+  mode: 'film',
+  playing: !reduced,
+  images: [],
+  paused: false,
+  reduced,
+}
 let last = performance.now(),
   lastPaint = 0,
   saveTimer
@@ -92,6 +111,7 @@ function syncControls() {
   $('#hint').hidden = film
   $('#hint').textContent = mode === 'frame' ? '轻触屏幕显示控制栏' : '拖动旋转 · 点按查看'
   $('#play').innerHTML = icon(playing ? 'pause' : 'play')
+  $('#play').classList.toggle('is-playing', playing)
   $('#play').title = (playing ? '暂停' : '播放') + ' (空格)'
   $('#play').setAttribute('aria-label', playing ? '暂停' : '播放')
   $('#total').textContent = timeText(o.duration)
@@ -109,8 +129,7 @@ function play(flag) {
 }
 function replay() {
   app.time = 0
-  stage.zoom = 1
-  stage.drag = 0
+  stage.resetMotion()
   play(true)
 }
 
@@ -126,6 +145,22 @@ function animate(now) {
   } = app
   const calm = mode === 'frame'
   if (document.hidden || !app.images.length) return
+  if (reduced) {
+    // No glide, no easing between zoom steps: jump straight to the target.
+    stage.dragVel = 0
+    stage.zoom = stage.zoomTarget
+  } else {
+    if (!stage.dragging && Math.abs(stage.dragVel) > 0.0005) {
+      stage.drag += stage.dragVel * dt
+      stage.dragVel *= Math.exp(-6 * dt)
+      if (Math.abs(stage.dragVel) < 0.001) stage.dragVel = 0
+      dirty = true
+    }
+    if (Math.abs(stage.zoomTarget - stage.zoom) > 0.0005) {
+      stage.zoom += (stage.zoomTarget - stage.zoom) * (1 - Math.exp(-12 * dt))
+      dirty = true
+    } else stage.zoom = stage.zoomTarget
+  }
   if (playing && !paused) {
     app.time += dt
     if (mode === 'film' && app.time >= o.duration) {
@@ -137,12 +172,14 @@ function animate(now) {
         play(false)
       }
     }
-    if (now - lastPaint >= (calm && o.eco ? 1000 / 23 : 1000 / 65)) dirty = true
+    // 30 fps divides evenly into 60 Hz frames; the small slack keeps the
+    // two-frame cadence from slipping to three on timestamp jitter.
+    if (now - lastPaint >= (calm && o.eco ? 1000 / 30 - 1.5 : 1000 / 65)) dirty = true
   }
   if (!dirty) return
   dirty = false
   lastPaint = now
-  stage.render(app.time, mode, o)
+  stage.render(app.time, mode, o, reduced)
   if (mode === 'film') {
     seek.value = app.time
     progress(seek)
@@ -175,6 +212,37 @@ addEventListener('pagehide', () => {
 function syncAudio() {
   app.sound?.sync(app)
 }
+
+function dismissLoading() {
+  const loading = $('#loading')
+  if (!loading || loading.hidden) return
+  let done = false
+  const finish = () => {
+    if (done) return
+    done = true
+    loading.hidden = true
+  }
+  loading.addEventListener('transitionend', (e) => {
+    if (e.target === loading) finish()
+  })
+  setTimeout(finish, 520)
+  loading.classList.add('leaving')
+}
+function onMotionChange() {
+  reduced = motionQuery.matches
+  app.reduced = reduced
+  if (reduced) {
+    app.playing = false
+    stage.dragging = false
+    stage.dragVel = 0
+    stage.zoom = stage.zoomTarget
+    document.body.classList.remove('quiet')
+  } else app.playing = true
+  dirty = true
+  syncControls()
+  syncAudio()
+}
+motionQuery.addEventListener?.('change', onMotionChange)
 
 async function boot() {
   let project = demo()
@@ -210,9 +278,16 @@ async function boot() {
   })
   interactions(app)
   editor(app)
-  $('#loading').hidden = true
+  if (intro) {
+    try {
+      localStorage.setItem('seen-film', '1')
+    } catch {
+      /* Storage may be unavailable in private contexts. */
+    }
+  }
   last = performance.now()
   animate(last)
+  dismissLoading()
   document.addEventListener(
     'pointerdown',
     () => {

@@ -1,6 +1,6 @@
 import { createRenderer, quad } from './render.mjs'
 import { backdrop, platform, glint, vignette, tiles, picture, seedRandom, softFill, soften, floorGloss } from './light.mjs'
-import { sequence, heroSize, clamp, wall, inside } from './animation.mjs'
+import { sequence, heroSize, clamp, wall, inside, createWallCache } from './animation.mjs'
 import { paletteById } from './palettes.mjs'
 
 const random = seedRandom(8760)
@@ -12,8 +12,18 @@ export class Stage {
     this.canvas = canvas
     this.renderer = createRenderer(canvas)
     this.drag = 0
+    this.dragVel = 0
+    this.dragging = false
     this.zoom = 1
+    this.zoomTarget = 1
+    this.wallCache = createWallCache()
     this.setTheme('darkroom')
+  }
+  resetMotion() {
+    this.drag = 0
+    this.dragVel = 0
+    this.zoom = 1
+    this.zoomTarget = 1
   }
   // Re-colour every stage surface for a palette without touching the photo data.
   setTheme(id) {
@@ -66,10 +76,10 @@ export class Stage {
     this.buildScenery()
     this.screen = quad(0, 0, this.a, 1)
   }
-  render(time, mode, options) {
+  render(time, mode, options, reduced = false) {
     const { a, screen } = this
     let photo = this.photo
-    const seq = sequence(time, mode, options)
+    const seq = sequence(time, mode, options, reduced)
     const { travel, open, calm, pulse } = seq
     const frameCycle = calm && options.cycle && this.images.length > 1
     const index = frameCycle ? (this.main + Math.floor(time / 18)) % this.images.length : this.main
@@ -81,7 +91,7 @@ export class Stage {
       photo = this.framePhoto
     }
     const fade = frameCycle ? clamp(Math.min(time % 18, 18 - (time % 18)) * 1.45) : 1
-    const cells = wall(a, this.images.length, seq, options, this.drag, this.zoom)
+    const cells = wall(a, this.images.length, seq, options, this.drag, this.zoom, this.wallCache)
     this.visible = cells
     const mirrors = []
     for (const cell of cells) {
@@ -91,21 +101,24 @@ export class Stage {
       if (cell.mirror) mirrors.push({ rect: cell.rect, points: cell.mirror, alpha: 0, bottom: cell.floor })
     }
     const lights = []
-    const glow = options.glow * (0.92 + 0.13 * Math.sin(travel * 2) + pulse * 0.4)
+    // Reduced motion keeps the light points but stops them from drifting and
+    // flickering; the waves and pulse are dropped entirely.
+    const still = reduced ? 0 : travel
+    const glow = options.glow * (reduced ? 0.92 : 0.92 + 0.13 * Math.sin(travel * 2) + pulse * 0.4)
     const rw = Math.min(0.355, a * 0.48)
     const dot = (x, y, rx, ry, b) =>
       lights.push({ points: quad(x - rx, y - ry, rx * 2, ry * 2), alpha: clamp(b * glow * open) })
     for (let i = 0; i < (calm ? 45 : sparks.length); i++) {
       const [x, y, s, v] = sparks[i]
-      const phase = v * 28 + travel * 0.8
+      const phase = v * 28 + still * 0.8
       const r = 0.002 + 0.012 * s ** 3
       const px = x * a + Math.cos(phase * 0.5) * 0.018
-      const py = 1 - ((y + travel * (0.009 + v * 0.012)) % 1)
+      const py = 1 - ((y + still * (0.009 + v * 0.012)) % 1)
       dot(px, py, r, r, (0.5 + 0.42 * Math.sin(phase * 2.4)) * (0.26 + 0.71 * s))
     }
     for (let i = 0; i < 5; i++) {
       const r = rw * [1, 0.77, 1.13, 0.51, 0.98][i],
-        t = travel * (0.68 + i * 0.28) + 3 * i
+        t = still * (0.68 + i * 0.28) + 3 * i
       const x = a * 0.5 + r * Math.cos(t),
         y = 0.75 + 0.155 * r * Math.sin(t)
       dot(x, y, 0.044, 0.044, 0.85)
@@ -114,14 +127,18 @@ export class Stage {
     // Slow glints crawling across the polished floor.
     for (let i = 0; i < 9; i++) {
       const [sx, sy, sz, sv] = sparks[120 + i]
-      const gx = ((sx + travel * (0.012 + sz * 0.022)) % 1.08) * a
+      const gx = ((sx + still * (0.012 + sz * 0.022)) % 1.08) * a
       const gy = 0.79 + sy * 0.16
-      const flick = Math.max(0, Math.sin(travel * (0.55 + sv * 0.6) + i * 2.1)) ** 3
+      const flick = reduced ? 0.55 : Math.max(0, Math.sin(travel * (0.55 + sv * 0.6) + i * 2.1)) ** 3
       dot(gx, gy, 0.008 + sz * 0.02, 0.0012 + sv * 0.0012, 0.24 * flick)
     }
-    if (seq.film) {
-      // Two waves of light leave the stage and follow the spreading cards.
-      for (const beat of [2.65, 9.26]) {
+    if (seq.film && !reduced) {
+      // Two waves of light leave the stage and follow the spreading cards;
+      // the second wash is held back a little so the beats are not identical.
+      for (const [beat, gain] of [
+        [2.65, 1],
+        [9.26, 0.8],
+      ]) {
         const phase = (seq.t - beat) / 1.32
         if (phase < 0 || phase > 1) continue
         const distance = 1 - (1 - phase) ** 2
@@ -133,7 +150,7 @@ export class Stage {
           const cx = a * 0.5 + distance * dx,
             cy = 0.53 + distance * dy
           const len = (1 - phase) * (0.04 + 0.08 * k)
-          const strength = Math.sin(Math.PI * phase) * (0.35 + 0.6 * v)
+          const strength = Math.sin(Math.PI * phase) * (0.35 + 0.6 * v) * gain
           dot(cx, cy, 0.017, 0.017, strength)
           const x1 = cx - dx * len,
             y1 = cy - dy * len
@@ -149,7 +166,7 @@ export class Stage {
             alpha: clamp(strength * glow),
           })
         }
-        dot(a * 0.5, 0.575, a * 0.86, 0.028, 0.5 * (1 - phase))
+        dot(a * 0.5, 0.575, a * 0.86, 0.028, 0.5 * (1 - phase) * gain)
       }
     }
     const { top, height, x, w, bleed: p, foot } = heroSize(a, photo, seq, options)
@@ -161,7 +178,7 @@ export class Stage {
       layer('shade', this.shade, screen),
       // Floor sheen and reflections live above the vignette so the stage floor
       // stays lit, while the card bottoms still sink into the shadow.
-      layer('gloss', this.gloss, screen, clamp(open * (0.74 + 0.1 * Math.sin(travel * 0.9) + pulse * 0.22))),
+      layer('gloss', this.gloss, screen, clamp(open * (0.74 + (reduced ? 0 : 0.1 * Math.sin(travel * 0.9) + pulse * 0.22)))),
       ['mirror', this.tiles.reflect, mirrors],
       layer('rings', this.rings, screen, clamp(open * glow)),
       ['dust', this.glint, lights],

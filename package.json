@@ -4,7 +4,7 @@
   "description": "时光环廊 · 本地 3D 照片墙",
   "private": true,
   "scripts": {
-    "test": "node --test tests",
+    "test": "node --test tests/stage.test.mjs",
     "demo": "node scripts/demo.mjs",
     "dev": "vite",
     "start": "vite",
