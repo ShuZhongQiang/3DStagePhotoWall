@@ -1,4 +1,5 @@
 export const defaults = {
+  theme: 'darkroom',
   speed: 1,
   tilt: 1,
   rows: 3,

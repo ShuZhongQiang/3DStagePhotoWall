@@ -1,12 +1,17 @@
 import { Stage } from './stage.mjs'
 import { wallImages } from './light.mjs'
+import { paletteById } from './palettes.mjs'
 
 async function start() {
   const { photos, main, cut, options } = JSON.parse(document.getElementById('data').textContent)
   const canvas = document.querySelector('canvas'),
     nav = document.querySelector('nav'),
     clock = document.querySelector('time')
+  const palette = paletteById(options.theme)
+  for (const [key, value] of Object.entries(palette.css))
+    document.documentElement.style.setProperty(key, value)
   const view = new Stage(canvas)
+  view.setTheme(palette.id)
   async function decode(src) {
     const img = new Image()
     img.src = src

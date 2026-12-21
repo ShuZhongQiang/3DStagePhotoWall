@@ -44,3 +44,8 @@ export const timeText = (sec) =>
   [Math.floor(sec / 60), Math.floor(sec % 60)].map((x) => String(x).padStart(2, '0')).join(':')
 export const progress = (el) =>
   el.style.setProperty('--value', ((+el.value - el.min) / (el.max - el.min)) * 100 + '%')
+export function applyTheme(palette) {
+  const root = document.documentElement
+  for (const [key, value] of Object.entries(palette.css)) root.style.setProperty(key, value)
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', palette.css['--ink'])
+}

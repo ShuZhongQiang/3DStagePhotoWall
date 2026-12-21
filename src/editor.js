@@ -13,6 +13,7 @@ import {
 } from './library.js'
 import { cutPortrait } from './matte.js'
 import { embedAlbum } from './portable.mjs'
+import { palettes } from './palettes.mjs'
 
 export function editor(app) {
   const panel = $('#panel'),
@@ -69,11 +70,41 @@ export function editor(app) {
       parent.append(b)
     }
   }
+  function swatches() {
+    const current = app.project.options.theme
+    const group = document.createElement('div')
+    group.className = 'swatches'
+    group.setAttribute('role', 'group')
+    group.setAttribute('aria-label', '舞台配色')
+    for (const palette of palettes) {
+      const b = document.createElement('button')
+      b.type = 'button'
+      b.className = 'swatch'
+      b.title = palette.note
+      b.setAttribute('aria-pressed', palette.id === current)
+      b.innerHTML = `<span class="chips">${palette.swatch.map((c) => `<i style="background:${c}"></i>`).join('')}</span><span class="name">${palette.name}</span>`
+      b.onclick = () => {
+        if (app.project.options.theme === palette.id) return
+        app.setTheme(palette.id)
+        for (const item of group.children) item.setAttribute('aria-pressed', item === b)
+        refresh()
+      }
+      group.append(b)
+    }
+    return group
+  }
   function settings() {
-    body.innerHTML = `<section id="wall"><h3>环绕舞台</h3></section>
+    body.innerHTML = `<section id="palette"><h3>舞台配色</h3></section>
+      <section id="wall"><h3>环绕舞台</h3></section>
       <section id="center"><h3>中心主角</h3></section>
       <section id="stand"><h3>摆台模式</h3></section>
       <section>${submit('恢复默认参数', 'reset', 'wide')}</section>`
+    $('#palette').append(
+      swatches(),
+      Object.assign(document.createElement('p'), {
+        textContent: '换色同步作用于舞台、片头片尾、摆台模式和导出视频。',
+      }),
+    )
     $('#wall').append(
       range('speed', '旋转速度', 0, 2, 0.05, (x) => x.toFixed(2) + '×'),
       range('rows', '照片层数', 2, 5, 1, (x) => x + ' 层'),
@@ -92,6 +123,7 @@ export function editor(app) {
     )
     $('#reset').onclick = () => {
       Object.assign(app.project.options, defaults)
+      app.setTheme(defaults.theme)
       app.stage.zoom = 1
       app.stage.drag = 0
       refresh()

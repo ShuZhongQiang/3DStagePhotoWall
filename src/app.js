@@ -1,5 +1,6 @@
 import { Stage } from './stage.mjs'
-import { $, $$, icon, initIcons, say, timeText, progress } from './ui.js'
+import { $, $$, icon, initIcons, say, timeText, progress, applyTheme } from './ui.js'
+import { paletteById } from './palettes.mjs'
 import { wallImages } from './light.mjs'
 import { demo, image, store, loadProject, resolve } from './library.js'
 import { interactions } from './interactions.js'
@@ -33,8 +34,19 @@ function resize() {
   stage.resize(Math.max(1, Math.round(w * ratio)), Math.max(1, Math.round(h * ratio)))
   dirty = true
 }
+function syncTheme(id) {
+  const palette = paletteById(id)
+  stage.setTheme(palette.id)
+  applyTheme(palette)
+  dirty = true
+}
+function setTheme(id) {
+  app.project.options.theme = paletteById(id).id
+  syncTheme(id)
+}
 async function updatePhotos(project = app.project) {
   const { photos, main } = project
+  syncTheme(project.options.theme)
   const images = await wallImages(
     photos.map((item) => item.src),
     image,
@@ -182,6 +194,7 @@ async function boot() {
   Object.assign(app, {
     save,
     resize,
+    setTheme,
     updatePhotos,
     updateHero,
     syncControls,

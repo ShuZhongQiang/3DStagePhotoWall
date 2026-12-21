@@ -1,6 +1,7 @@
 import { createRenderer, quad } from './render.mjs'
 import { backdrop, platform, glint, vignette, tiles, picture, seedRandom, softFill, soften, floorGloss } from './light.mjs'
 import { sequence, heroSize, clamp, wall, inside } from './animation.mjs'
+import { paletteById } from './palettes.mjs'
 
 const random = seedRandom(8760)
 const sparks = Array.from({ length: 164 }, () => [random(), random(), random(), random()])
@@ -10,24 +11,51 @@ export class Stage {
   constructor(canvas) {
     this.canvas = canvas
     this.renderer = createRenderer(canvas)
-    this.glint = glint()
     this.drag = 0
     this.zoom = 1
+    this.setTheme('darkroom')
+  }
+  // Re-colour every stage surface for a palette without touching the photo data.
+  setTheme(id) {
+    const next = paletteById(id)
+    if (this.palette?.id === next.id) return
+    this.palette = next
+    this.glint = glint(next)
+    this.buildScenery()
+    this.buildPrints()
+  }
+  buildScenery() {
+    if (!this.width) return
+    this.sky = backdrop(this.a, this.height, this.palette)
+    this.gloss = floorGloss(this.a, this.height, this.palette)
+    this.rings = platform(this.a, this.height, this.palette)
+    this.shade = vignette(this.a, this.palette)
+  }
+  buildPrints() {
+    if (!this.images || !this.original) return
+    this.tiles = tiles(this.images, this.palette)
+    // Soft, dimmed sheet for floor reflections only; cards stay crisp.
+    this.tiles.reflect = soften(this.tiles.sheet, 3, 0.7, 0.84, 0.5)
+    this.blurred = softFill(this.original, this.palette)
+    this.photo = { ...picture(this.cutout || this.original, this.hasCut, this.palette), cut: this.hasCut }
+    if (this.photo.cut) this.photo.reflect = soften(this.photo.image, 4, 0.76, 0.86, 0.5)
+    this.frameIndex = undefined
   }
   setPhotos(images, main, cutout, original = images[main]) {
-    if (this.images !== images) {
-      this.images = images
-      this.tiles = tiles(images)
-      // Soft, dimmed sheet for floor reflections only; cards stay crisp.
+    const fresh = this.images !== images
+    this.images = images
+    this.main = main
+    this.cutout = cutout
+    this.hasCut = !!cutout
+    this.original = original
+    if (fresh) {
+      this.tiles = tiles(images, this.palette)
       this.tiles.reflect = soften(this.tiles.sheet, 3, 0.7, 0.84, 0.5)
     }
-    this.main = main
     this.frameIndex = undefined
-    this.original = original
-    this.blurred = softFill(this.original)
-    this.photo = { ...picture(cutout || this.original, !!cutout), cut: !!cutout }
-    if (this.photo.cut)
-      this.photo.reflect = soften(this.photo.image, 4, 0.76, 0.86, 0.5)
+    this.blurred = softFill(this.original, this.palette)
+    this.photo = { ...picture(cutout || this.original, this.hasCut, this.palette), cut: this.hasCut }
+    if (this.photo.cut) this.photo.reflect = soften(this.photo.image, 4, 0.76, 0.86, 0.5)
   }
   resize(w, h) {
     if (w === this.width && h === this.height) return
@@ -35,10 +63,7 @@ export class Stage {
     this.height = h
     this.renderer.resize(w, h)
     this.a = w / h
-    this.sky = backdrop(this.a, h)
-    this.gloss = floorGloss(this.a, h)
-    this.rings = platform(this.a, h)
-    this.shade = vignette(this.a)
+    this.buildScenery()
     this.screen = quad(0, 0, this.a, 1)
   }
   render(time, mode, options) {
@@ -51,7 +76,7 @@ export class Stage {
     if (index !== this.main) {
       if (this.frameIndex !== index) {
         this.frameIndex = index
-        this.framePhoto = picture(this.images[index], false)
+        this.framePhoto = picture(this.images[index], false, this.palette)
       }
       photo = this.framePhoto
     }

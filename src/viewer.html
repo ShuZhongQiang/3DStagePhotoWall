@@ -5,15 +5,15 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>时光环廊 · 离线相册</title>
 <style>
-  body{margin:0;background:#0c0705;color:#fdf4e5;font:14px system-ui,sans-serif;overflow:hidden}
+  body{margin:0;background:var(--ink,#0c0705);color:var(--paper,#f7eddb);font:14px system-ui,sans-serif;overflow:hidden}
   canvas{display:block;width:100vw;height:100vh;height:100dvh;touch-action:none}
-  nav{position:fixed;bottom:6%;left:50%;transform:translateX(-50%);display:flex;gap:2px;border-radius:16px;padding:5px;background:#1a100bf2;border:1px solid #ffe0b42e}
+  nav{position:fixed;bottom:6%;left:50%;transform:translateX(-50%);display:flex;gap:2px;border-radius:16px;padding:5px;background:var(--panel,#1a100bf2);border:1px solid var(--line,hsla(36,100%,85%,.18))}
   button{font:inherit;white-space:nowrap;cursor:pointer;border:0;border-radius:11px;background:none;color:inherit;padding:10px 14px}
-  button:hover,button[aria-pressed=true]{background:#ff4d2a;color:#1a0d06}
-  time{position:fixed;top:6%;left:6%;font-size:clamp(36px,6vw,96px);font-weight:300;text-shadow:0 0 14px #0c0705}
+  button:hover,button[aria-pressed=true]{background:var(--ember,#ff4d2a);color:#1c0d06}
+  time{position:fixed;top:6%;left:6%;color:var(--clock-ink,#f7eddb);text-shadow:var(--clock-shadow,0 0 14px #0c0705);font-size:clamp(36px,6vw,96px);font-weight:300}
   small{font-size:.32em;display:block}
   [hidden]{display:none}
-  p{position:fixed;top:50%;width:100%;text-align:center}
+  p{position:fixed;top:50%;width:100%;text-align:center;color:var(--clock-ink,#fdf4e5)}
 </style>
 </head>
 <body>

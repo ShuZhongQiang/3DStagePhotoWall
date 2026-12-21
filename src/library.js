@@ -2,6 +2,7 @@ import cut from '../img/one.png'
 import { clamp } from './animation.mjs'
 import { surface } from './light.mjs'
 import { defaults } from './options.mjs'
+import { palettes } from './palettes.mjs'
 export { defaults }
 
 const urls = import.meta.glob('../img/*.jpg', { query: '?url', import: 'default', eager: true })
@@ -75,6 +76,7 @@ export function loadProject(p) {
     if (Number.isFinite(p.options?.[k])) options[k] = clamp(p.options[k], l, h)
   }
   options.rows = Math.round(options.rows)
+  if (palettes.some((item) => item.id === p.options?.theme)) options.theme = p.options.theme
   if ([15, 30].includes(p.options?.duration)) options.duration = p.options.duration
   let music = null
   if (

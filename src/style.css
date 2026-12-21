@@ -14,6 +14,14 @@
   --line: rgba(255, 224, 180, 0.16);
   --line-strong: rgba(255, 224, 180, 0.34);
   --focus: #ffd08a;
+  /* Re-tinted from the active stage palette; these are the darkroom defaults. */
+  --panel: rgba(23, 14, 9, 0.93);
+  --wash: rgba(255, 224, 180, 0.06);
+  --wash-strong: rgba(255, 224, 180, 0.1);
+  --track: #3d2a1e;
+  --clock-ink: #f7eddb;
+  --clock-muted: #d3bfa4;
+  --clock-shadow: 0 2px 24px rgba(12, 7, 4, 0.9);
   --sans: 'PingFang SC', 'HarmonyOS Sans SC', 'Microsoft YaHei', system-ui, sans-serif;
   --display: Georgia, 'Songti SC', 'STSong', 'Noto Serif SC', 'SimSun', serif;
   --mono: 'Bahnschrift', 'DIN Alternate', 'Segoe UI', ui-monospace, monospace;
@@ -158,7 +166,7 @@ svg {
   z-index: 5;
 }
 .glass {
-  background: rgba(23, 14, 9, 0.93);
+  background: var(--panel);
   border: 1px solid var(--line);
   box-shadow: 0 10px 34px rgba(0, 0, 0, 0.42);
 }
@@ -192,6 +200,7 @@ nav,
 .brand {
   gap: 10px;
   width: max-content;
+  color: var(--stage-ink, var(--paper));
   font-family: var(--display);
   font-size: 21px;
   font-weight: 600;
@@ -249,6 +258,9 @@ nav button[aria-pressed='true'] svg {
   width: 23px;
   height: 23px;
 }
+#fullscreen {
+  color: var(--stage-ink, var(--paper));
+}
 footer {
   bottom: calc(env(safe-area-inset-bottom) + clamp(18px, 4.6vh, 54px));
 }
@@ -256,10 +268,11 @@ footer {
   justify-self: start;
   gap: 13px;
   padding: 6px 10px 6px 0;
+  color: var(--stage-ink, var(--paper));
 }
 .manage svg {
   width: 16px;
-  color: var(--muted);
+  color: var(--stage-muted, var(--muted));
 }
 .text-pair {
   align-items: flex-start;
@@ -271,7 +284,7 @@ footer {
   font-weight: 600;
 }
 small {
-  color: var(--muted);
+  color: var(--stage-muted, var(--muted));
   font-size: 12px;
 }
 #stack {
@@ -376,7 +389,7 @@ input[type='range']::-webkit-slider-thumb {
   width: 13px;
   height: 13px;
   border-radius: 50%;
-  box-shadow: 0 0 0 3px rgba(255, 77, 42, 0.35);
+  box-shadow: 0 0 0 3px var(--wash-strong);
 }
 input[type='range']::-moz-range-thumb {
   background: var(--paper);
@@ -384,7 +397,7 @@ input[type='range']::-moz-range-thumb {
   height: 13px;
   border: 0;
   border-radius: 50%;
-  box-shadow: 0 0 0 3px rgba(255, 77, 42, 0.35);
+  box-shadow: 0 0 0 3px var(--wash-strong);
 }
 .tools {
   gap: 10px;
@@ -392,11 +405,15 @@ input[type='range']::-moz-range-thumb {
 .tools button {
   padding: 0 10px;
   font-size: 15px;
+  color: var(--stage-ink, var(--paper));
+}
+.tools button:hover {
+  background: var(--stage-hover, var(--wash-strong));
 }
 .tools span {
   height: 18px;
   width: 1px;
-  background: var(--line);
+  background: var(--stage-line, var(--line));
 }
 .tools svg {
   width: 21px;
@@ -413,7 +430,8 @@ input[type='range']::-moz-range-thumb {
   left: 6%;
   display: grid;
   gap: 4px;
-  text-shadow: 0 2px 24px rgba(12, 7, 4, 0.9);
+  color: var(--clock-ink);
+  text-shadow: var(--clock-shadow);
 }
 body:not(.quiet) #clock {
   visibility: hidden;
@@ -429,7 +447,7 @@ body:not(.quiet) #clock {
 #clock span {
   font-size: clamp(12px, 1.25vw, 19px);
   letter-spacing: 0.18em;
-  color: var(--muted);
+  color: var(--clock-muted);
 }
 body.quiet .chrome {
   opacity: 0;
@@ -445,7 +463,7 @@ body.quiet .chrome {
   bottom: 16%;
   left: 50%;
   transform: translate(-50%, 8px);
-  background: rgba(28, 17, 11, 0.97);
+  background: var(--panel);
   box-shadow: 0 8px 40px rgba(0, 0, 0, 0.5);
   border: 1px solid var(--line);
   border-left: 3px solid var(--ember);

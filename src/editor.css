@@ -3,13 +3,13 @@ dialog {
   padding: 0;
   outline: none;
   border: 1px solid var(--line);
-  background: #18100b;
+  background: var(--panel);
   box-shadow: 0 18px 90px rgba(0, 0, 0, 0.62);
   border-radius: 18px;
   overflow: hidden;
 }
 dialog::backdrop {
-  background: rgba(8, 4, 2, 0.72);
+  background: rgba(0, 0, 0, 0.68);
   backdrop-filter: blur(3px);
 }
 #panel[open] {
@@ -47,7 +47,7 @@ h2 {
   letter-spacing: 0.06em;
 }
 .close {
-  background: rgba(255, 224, 180, 0.06);
+  background: var(--wash);
   color: var(--muted);
 }
 #body {
@@ -94,7 +94,7 @@ h2 {
   width: 38px;
   height: 22px;
   border-radius: 11px;
-  background: #3d2a1e;
+  background: var(--track);
   cursor: pointer;
   margin: 0;
   transition: background 0.18s;
@@ -135,18 +135,18 @@ h2 {
   font-size: 13px;
 }
 #body button:not(.primary, .thumb) {
-  background: rgba(255, 224, 180, 0.06);
+  background: var(--wash);
   border: 1px solid var(--line);
   padding: 0 10px;
 }
 #body button:hover {
   border-color: var(--amber);
-  background: rgba(255, 224, 180, 0.1);
+  background: var(--wash-strong);
 }
 #body button[aria-pressed='true']:not(.thumb) {
-  background: rgba(255, 77, 42, 0.18);
+  background: var(--wash-strong);
   border-color: var(--ember);
-  color: #ffe0cb;
+  color: var(--paper-2);
 }
 #body button.danger {
   color: #ff8a7a;
@@ -156,6 +156,47 @@ h2 {
 }
 #body .row button {
   flex: 1;
+}
+#body .swatches {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+#body .swatch {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 8px;
+  padding: 8px 9px;
+  min-height: 62px;
+  border-radius: 10px;
+  white-space: normal;
+}
+#body .swatch:hover {
+  transform: translateY(-1px);
+}
+#body .swatch[aria-pressed='true'] {
+  box-shadow: inset 0 0 0 1px var(--ember);
+}
+#body .swatch:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}
+.swatch .chips {
+  display: flex;
+  gap: 3px;
+  height: 22px;
+}
+.swatch .chips i {
+  flex: 1;
+  border-radius: 4px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+}
+.swatch .name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--paper-2);
+  text-align: left;
 }
 .wide {
   width: 100%;
@@ -215,7 +256,7 @@ h2 {
   height: 112px;
   object-fit: contain;
   border-radius: 6px;
-  background: radial-gradient(ellipse at 50% 66%, #3d2416, #0d0705);
+  background: radial-gradient(ellipse at 50% 66%, var(--track), #0a0604);
 }
 #chosen > div {
   flex: 1;
@@ -296,7 +337,7 @@ h2 {
   height: 46vh;
   object-fit: contain;
   border-radius: 8px;
-  background: radial-gradient(#3a2115, #0d0705);
+  background: radial-gradient(var(--track), #0a0604);
 }
 #brush {
   touch-action: none;
@@ -305,7 +346,7 @@ h2 {
   object-fit: contain;
   display: block;
   margin: auto;
-  background: #2a1a12;
+  background: var(--track);
   cursor: crosshair;
 }
 @media (max-width: 780px) {
