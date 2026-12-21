@@ -2,4 +2,9 @@ node_modules/
 build/
 release/
 .preview/
+.qa/
+.workbuddy/
+backup/
+dist/
+*.miora
 *.log

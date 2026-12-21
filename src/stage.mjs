@@ -147,7 +147,7 @@ export class Stage {
       ])
     }
     if (open < 1) {
-      layers.push(layer('backfill', this.blurred, screen, 0.56 * (1 - open)))
+      layers.push(layer('backfill', this.blurred, screen, 0.22 * (1 - open)))
       layers.push(layer('start', this.original, quad(x - w / 2, top, w, height), 1 - open ** 0.48))
     }
     layers.push(layer('hero', photo.image, art, (photo.cut ? 1 : open) * fade))

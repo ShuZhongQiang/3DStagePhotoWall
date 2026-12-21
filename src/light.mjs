@@ -51,9 +51,10 @@ export function aura(ctx, x, y, rx, ry, rgb, energy) {
   ctx.fillRect(-1, -1, 2, 2)
   ctx.restore()
 }
-const ice = '54,133,255',
-  violet = '140,64,255',
-  pale = '170,218,255'
+const ember = '255,90,42',
+  amber = '255,179,71',
+  gold = '255,222,168',
+  paper = '255,244,224'
 const tau = 2 * Math.PI
 
 export function backdrop(a, pixels) {
@@ -61,42 +62,53 @@ export function backdrop(a, pixels) {
   const ctx = surface(a * h, h)
   const w = ctx.canvas.width
   const rand = seedRandom(231)
-  ctx.fillStyle = '#02030a'
+  ctx.fillStyle = '#0c0705'
   ctx.fillRect(0, 0, w, h)
   ctx.globalCompositeOperation = 'lighter'
-  aura(ctx, 0.38 * w, 0.43 * h, 0.65 * w, 0.52 * h, '23,55,157', 0.46)
-  aura(ctx, 0.73 * w, 0.43 * h, 0.61 * w, 0.49 * h, '76,28,164', 0.36)
-  aura(ctx, 0.5 * w, 0.57 * h, 0.37 * w, 0.48 * h, '39,86,201', 0.54)
-  aura(ctx, 0.47 * w, 0.53 * h, 0.16 * w, 0.36 * h, ice, 0.35)
-  aura(ctx, 0.57 * w, 0.55 * h, 0.13 * w, 0.4 * h, violet, 0.46)
-  // Soft clouds of coloured stardust, concentrated at the horizon.
-  for (let i = 0; i < 180; i++) {
+  // Darkroom light leaks: deep ember on both sides, amber pooling at the horizon.
+  aura(ctx, 0.29 * w, 0.42 * h, 0.68 * w, 0.55 * h, '156,46,18', 0.52)
+  aura(ctx, 0.77 * w, 0.38 * h, 0.56 * w, 0.5 * h, '122,34,12', 0.42)
+  aura(ctx, 0.5 * w, 0.57 * h, 0.44 * w, 0.5 * h, ember, 0.42)
+  aura(ctx, 0.44 * w, 0.51 * h, 0.2 * w, 0.36 * h, amber, 0.34)
+  aura(ctx, 0.64 * w, 0.58 * h, 0.18 * w, 0.4 * h, '255,126,64', 0.3)
+  aura(ctx, 0.84 * w, 0.12 * h, 0.32 * w, 0.085 * h, gold, 0.2)
+  // Loose warm bokeh instead of a cold star field.
+  for (let i = 0; i < 150; i++) {
     const t = rand(),
       z = rand() + rand() + rand() - 1.5
     aura(
       ctx,
       t * w,
-      h * (0.39 + 0.12 * Math.sin(t * 4) + 0.27 * z),
-      (0.025 + rand() * 0.14) * w,
-      h * (0.025 + rand() * 0.08),
-      t < 0.52 ? ice : violet,
-      rand() * 0.052,
+      h * (0.36 + 0.14 * Math.sin(t * 4) + 0.3 * z),
+      (0.03 + rand() * 0.16) * w,
+      h * (0.025 + rand() * 0.085),
+      t < 0.5 ? amber : ember,
+      rand() * 0.05,
     )
   }
-  for (let i = 0; i < Math.max(580, 1180 * a); i++) {
+  for (let i = 0; i < Math.max(240, 480 * a); i++) {
     const x = rand() * w,
-      y = rand() * 0.91 * h
-    const bright = rand() ** 5
-    const r = h * (0.00032 + 0.00074 * bright)
-    ctx.fillStyle = `rgba(${rand() < 0.3 ? '169,139,255' : '160,204,255'},${0.12 + 0.75 * bright})`
+      y = rand() * 0.92 * h
+    const bright = rand() ** 4
+    const r = h * (0.0004 + 0.001 * bright)
+    ctx.fillStyle = `rgba(${rand() < 0.4 ? '255,196,124' : '255,238,208'},${0.09 + 0.52 * bright})`
     ctx.beginPath()
     ctx.arc(x, y, r, 0, tau)
     ctx.fill()
-    if (bright > 0.85) aura(ctx, x, y, r * 6, r * 6, x < w * 0.5 ? ice : violet, 0.18)
-    if (bright > 0.978) {
-      aura(ctx, x, y, r * 1.1, r * 6, pale, 0.54)
-      aura(ctx, x, y, r * 6, r * 0.9, pale, 0.52)
+    if (bright > 0.9) aura(ctx, x, y, r * 7, r * 7, amber, 0.22)
+    if (bright > 0.985) {
+      aura(ctx, x, y, r * 1.4, r * 7, paper, 0.5)
+      aura(ctx, x, y, r * 7, r * 1.1, paper, 0.48)
     }
+  }
+  // Fine warm grain so the backdrop never reads as a flat digital gradient.
+  ctx.globalCompositeOperation = 'source-over'
+  for (let i = 0; i < (w * h) / 240; i++) {
+    const bright = rand() > 0.52
+    ctx.fillStyle = bright
+      ? `rgba(255,224,184,${0.012 + 0.028 * rand()})`
+      : `rgba(0,0,0,${0.025 + 0.06 * rand()})`
+    ctx.fillRect(rand() * w, rand() * h, 1.4, 1.4)
   }
   return ctx.canvas
 }
@@ -110,17 +122,18 @@ export function platform(a, pixels) {
     rh = rw * 0.155
   c.translate(w / h / 2, 0.75)
   c.globalCompositeOperation = 'lighter'
-  aura(c, 0, 0.008, rw * 2.8, rh * 3.9, '47,67,192', 0.24)
-  aura(c, 0, -0.02, rw * 1.45, rh * 2.25, ice, 0.29)
-  aura(c, rw * 0.5, 0, rw, rh * 2, violet, 0.24)
+  // A warm film-reel turntable under the portrait instead of a cold tech halo.
+  aura(c, 0, 0.008, rw * 2.8, rh * 3.9, '128,46,18', 0.28)
+  aura(c, 0, -0.02, rw * 1.45, rh * 2.25, ember, 0.26)
+  aura(c, rw * 0.5, 0, rw, rh * 2, amber, 0.24)
   const g = c.createLinearGradient(-rw, 0, rw, 0)
   for (const [i, color] of [
-    [0, '#228cff'],
-    [0.18, '#84dbff'],
-    [0.45, '#3d79ff'],
-    [0.68, '#8c69ff'],
-    [0.89, '#ef99ff'],
-    [1, '#9436ff'],
+    [0, '#ff8a3d'],
+    [0.18, '#ffd08a'],
+    [0.45, '#ff6a2a'],
+    [0.68, '#e0431c'],
+    [0.89, '#ffb56b'],
+    [1, '#c9351a'],
   ])
     g.addColorStop(i, color)
   c.strokeStyle = g
@@ -150,19 +163,19 @@ export function platform(a, pixels) {
   c.globalAlpha = 1
   for (const side of [-1, 1]) {
     const x = side * rw * 0.98
-    aura(c, x, 0.003, rw * 0.68, 0.018, side < 0 ? ice : violet, 0.72)
-    aura(c, x, 0.003, rw * 0.33, 0.0024, pale, 0.8)
-    aura(c, x, 0.003, 0.011, 0.009, pale, 0.84)
+    aura(c, x, 0.003, rw * 0.68, 0.018, side < 0 ? ember : amber, 0.72)
+    aura(c, x, 0.003, rw * 0.33, 0.0024, paper, 0.8)
+    aura(c, x, 0.003, 0.011, 0.009, paper, 0.84)
   }
-  aura(c, 0, 0, 0.22, 0.022, ice, 0.54)
-  aura(c, 0, -0.135, 0.24, 0.3, '87,128,255', 0.38)
+  aura(c, 0, 0, 0.22, 0.022, ember, 0.54)
+  aura(c, 0, -0.135, 0.24, 0.3, amber, 0.34)
   return c.canvas
 }
 
 export function glint() {
   const c = surface(128, 128)
-  aura(c, 64, 64, 64, 64, '90,140,255', 0.82)
-  aura(c, 64, 64, 20, 20, '174,221,255', 1)
+  aura(c, 64, 64, 64, 64, '255,146,64', 0.8)
+  aura(c, 64, 64, 20, 20, '255,224,176', 1)
   aura(c, 64, 64, 10, 10, '255,255,255', 1)
   return c.canvas
 }
@@ -179,25 +192,25 @@ export function vignette(a) {
     [0.84, 0.8],
     [1, 0.975],
   ]) {
-    shade.addColorStop(y, `rgba(2,3,12,${alpha})`)
+    shade.addColorStop(y, `rgba(12,7,4,${alpha})`)
   }
   ctx.fillStyle = shade
   ctx.fillRect(0, 0, 512, 512)
   const edge = ctx.createLinearGradient(0, 0, 512, 0)
   for (const [x, alpha] of [
-    [0, 0.28],
+    [0, 0.3],
     [0.11, 0],
     [0.89, 0],
-    [1, 0.28],
+    [1, 0.3],
   ])
-    edge.addColorStop(x, `rgba(3,4,11,${alpha})`)
+    edge.addColorStop(x, `rgba(12,7,4,${alpha})`)
   ctx.fillStyle = edge
   ctx.fillRect(0, 0, 512, 512)
-  // Darken the central few photos and add backlight behind the portrait.
-  aura(ctx, 256, 250, Math.min(240, 185 / a), 185, '3,6,29', 0.94)
-  aura(ctx, 256, 267, Math.min(190, 115 / a), 155, '12,27,77', 0.93)
-  aura(ctx, 232, 262, Math.min(140, 82 / a), 150, '81,137,255', 0.38)
-  aura(ctx, 291, 276, Math.min(144, 80 / a), 153, '153,81,255', 0.32)
+  // Darken the central few photos and add a warm safelight halo behind the portrait.
+  aura(ctx, 256, 250, Math.min(240, 185 / a), 185, '12,7,4', 0.94)
+  aura(ctx, 256, 267, Math.min(190, 115 / a), 155, '72,28,10', 0.9)
+  aura(ctx, 232, 262, Math.min(140, 82 / a), 150, '255,150,66', 0.3)
+  aura(ctx, 291, 276, Math.min(144, 80 / a), 153, '255,86,40', 0.24)
   return ctx.canvas
 }
 
@@ -212,22 +225,34 @@ export function tiles(images) {
     ctx.save()
     ctx.translate(x, y)
     ctx.scale(step / 400, step / 400)
-    ctx.fillStyle = '#182143'
-    ctx.shadowColor = 'rgba(115,156,255,.95)'
-    ctx.shadowBlur = 0.035 * step
-    ctx.fillRect(26, 24, 348, 352)
+    // Instant-film print: thick warm paper stock, square photo, wide caption ledge.
+    ctx.shadowColor = 'rgba(0,0,0,.55)'
+    ctx.shadowBlur = 18
+    ctx.shadowOffsetY = 9
+    ctx.fillStyle = '#f7eddb'
+    ctx.fillRect(20, 18, 360, 364)
+    ctx.shadowColor = 'transparent'
     ctx.shadowBlur = 0
+    ctx.shadowOffsetY = 0
     const crop = Math.min(img.width, img.height)
     // Match the cell aspect, retaining the upper part of portraits where possible.
     const sw = Math.min(crop * 0.94, img.width),
-      sh = Math.min(sw / 0.94, img.height)
-    ctx.drawImage(img, (img.width - sw) / 2, (img.height - sh) * 0.34, sw, sh, 27, 25, 346, 350)
-    ctx.strokeStyle = '#c5d6ff'
-    ctx.lineWidth = 2.7
-    ctx.strokeRect(26, 24, 348, 352)
-    ctx.strokeStyle = '#afcbff70'
+      sh = Math.min(sw / 1.045, img.height)
+    ctx.drawImage(img, (img.width - sw) / 2, (img.height - sh) * 0.34, sw, sh, 36, 30, 328, 314)
+    ctx.strokeStyle = 'rgba(62,38,20,.2)'
     ctx.lineWidth = 1
-    ctx.strokeRect(22, 20, 356, 360)
+    ctx.strokeRect(36, 30, 328, 314)
+    // Handwritten caption ledge: vermilion mark + two short ink rules.
+    ctx.fillStyle = '#ff4d2a'
+    ctx.beginPath()
+    ctx.arc(43, 361, 5, 0, tau)
+    ctx.fill()
+    ctx.fillStyle = 'rgba(52,32,18,.52)'
+    ctx.fillRect(56, 356, 92, 3)
+    ctx.fillRect(56, 364, 56, 3)
+    ctx.strokeStyle = 'rgba(255,244,224,.6)'
+    ctx.lineWidth = 1.5
+    ctx.strokeRect(20, 18, 360, 364)
     ctx.restore()
     return [x / size, y / size, step / size, step / size]
   })
@@ -243,16 +268,20 @@ export function picture(img, cut) {
   const ctx = surface(w + pad * 2, h + pad * 2)
   ctx.save()
   ctx.translate(pad, pad)
-  ctx.shadowColor = cut ? '#6494ffcc' : '#5a73dd'
-  ctx.shadowBlur = h * 0.034
+  ctx.shadowColor = cut ? '#ff7a3acc' : 'rgba(0,0,0,.6)'
+  ctx.shadowBlur = h * (cut ? 0.042 : 0.05)
+  ctx.shadowOffsetY = cut ? 0 : h * 0.012
   if (!cut) {
-    ctx.fillStyle = '#e2eaff'
-    ctx.fillRect(-0.004 * h, -0.004 * h, w + 0.008 * h, h + 0.008 * h)
+    ctx.fillStyle = '#f7eddb'
+    ctx.fillRect(-0.006 * h, -0.006 * h, w + 0.012 * h, h + 0.012 * h)
   }
+  ctx.shadowColor = 'transparent'
+  ctx.shadowBlur = 0
+  ctx.shadowOffsetY = 0
   ctx.drawImage(img, 0, 0, w, h)
   if (cut) {
-    ctx.shadowColor = '#c4dcff'
-    ctx.shadowBlur = 0.004 * h
+    ctx.shadowColor = '#ffd9a8'
+    ctx.shadowBlur = 0.006 * h
     ctx.drawImage(img, 0, 0, w, h)
   }
   ctx.restore()
@@ -291,7 +320,8 @@ export function softFill(img) {
   small.imageSmoothingQuality = 'high'
   small.drawImage(img, 0, 0, 18, 18)
   const ctx = surface(256, 256)
-  ctx.filter = 'blur(19px)'
+  // Grade the fill toward safelight amber so the opening haze stays in the darkroom.
+  ctx.filter = 'blur(19px) sepia(0.5) saturate(0.95) brightness(0.56)'
   ctx.drawImage(small.canvas, -42, -42, 340, 340)
   return ctx.canvas
 }

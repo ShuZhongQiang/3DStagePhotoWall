@@ -1,15 +1,15 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none">
  <defs>
  <linearGradient id="a" x1=".05" y1=".3" x2=".93" y2=".72">
- <stop stop-color="#5fe3ff"/><stop offset=".45" stop-color="#658aff"/><stop offset="1" stop-color="#b989ff"/>
+ <stop stop-color="#ffd08a"/><stop offset=".45" stop-color="#ff7a2f"/><stop offset="1" stop-color="#ff4d2a"/>
  </linearGradient>
  <linearGradient id="b" x1="0" y1="0" x2=".88" y2="1">
- <stop stop-color="#ccedff"/><stop offset=".42" stop-color="#6cbeff"/><stop offset="1" stop-color="#7860ff"/>
+ <stop stop-color="#ffe9c7"/><stop offset=".42" stop-color="#ffb347"/><stop offset="1" stop-color="#ff6a2a"/>
  </linearGradient>
  </defs>
  <g transform="rotate(-35 24 24)">
   <ellipse cx="24" cy="24" rx="16" ry="16" stroke="url(#a)" stroke-width="3.8"/>
   <ellipse cx="24" cy="24" rx="25" ry="7.6" stroke="url(#b)" stroke-width="2.7"/>
  </g>
- <path d="M36 1l1.7 5.2L43 8l-5.3 1.8L36 15l-1.8-5.2L29 8l5.2-1.8z" fill="#d9e6ff"/>
+ <path d="M36 1l1.7 5.2L43 8l-5.3 1.8L36 15l-1.8-5.2L29 8l5.2-1.8z" fill="#ffe4bd"/>
 </svg>
