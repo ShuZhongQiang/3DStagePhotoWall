@@ -1,0 +1,166 @@
+import { createRenderer, quad } from './render.mjs'
+import { backdrop, platform, glint, vignette, tiles, picture, seedRandom, softFill } from './light.mjs'
+import { sequence, heroSize, clamp, wall, inside } from './animation.mjs'
+
+const random = seedRandom(8760)
+const sparks = Array.from({ length: 164 }, () => [random(), random(), random(), random()])
+const layer = (name, img, points, alpha = 1, bottom = alpha) => [name, img, [{ points, alpha, bottom }]]
+
+export class Stage {
+  constructor(canvas) {
+    this.canvas = canvas
+    this.renderer = createRenderer(canvas)
+    this.glint = glint()
+    this.drag = 0
+    this.zoom = 1
+  }
+  setPhotos(images, main, cutout, original = images[main]) {
+    if (this.images !== images) {
+      this.images = images
+      this.tiles = tiles(images)
+    }
+    this.main = main
+    this.frameIndex = undefined
+    this.original = original
+    this.blurred = softFill(this.original)
+    this.photo = { ...picture(cutout || this.original, !!cutout), cut: !!cutout }
+  }
+  resize(w, h) {
+    if (w === this.width && h === this.height) return
+    this.width = w
+    this.height = h
+    this.renderer.resize(w, h)
+    this.a = w / h
+    this.sky = backdrop(this.a, h)
+    this.rings = platform(this.a, h)
+    this.shade = vignette(this.a)
+    this.screen = quad(0, 0, this.a, 1)
+  }
+  render(time, mode, options) {
+    const { a, screen } = this
+    let photo = this.photo
+    const seq = sequence(time, mode, options)
+    const { travel, open, calm, pulse } = seq
+    const frameCycle = calm && options.cycle && this.images.length > 1
+    const index = frameCycle ? (this.main + Math.floor(time / 18)) % this.images.length : this.main
+    if (index !== this.main) {
+      if (this.frameIndex !== index) {
+        this.frameIndex = index
+        this.framePhoto = picture(this.images[index], false)
+      }
+      photo = this.framePhoto
+    }
+    const fade = frameCycle ? clamp(Math.min(time % 18, 18 - (time % 18)) * 1.45) : 1
+    const cells = wall(a, this.images.length, seq, options, this.drag, this.zoom)
+    this.visible = cells
+    const mirrors = []
+    for (const cell of cells) {
+      cell.rect = this.tiles.rects[cell.index]
+      const [tl, tr, br, bl] = cell.points
+      const fx = (u, v) => [v[0] + (v[0] - u[0]) * 0.55, v[1] + (v[1] - u[1]) * 0.85, v[2]]
+      // Flip the image vertically, fading towards the viewer.
+      if (cell.bottomRow) {
+        const left = [bl[0], bl[1] + 0.006, bl[2]],
+          right = [br[0], br[1] + 0.006, br[2]]
+        mirrors.push({
+          rect: cell.rect,
+          points: [fx(tl, left), fx(tr, right), right, left],
+          alpha: 0,
+          bottom: cell.alpha * 0.47,
+        })
+      }
+    }
+    const lights = []
+    const glow = options.glow * (0.92 + 0.13 * Math.sin(travel * 2) + pulse * 0.4)
+    const rw = Math.min(0.355, a * 0.48)
+    const dot = (x, y, rx, ry, b) =>
+      lights.push({ points: quad(x - rx, y - ry, rx * 2, ry * 2), alpha: clamp(b * glow * open) })
+    for (let i = 0; i < (calm ? 45 : sparks.length); i++) {
+      const [x, y, s, v] = sparks[i]
+      const phase = v * 28 + travel * 0.8
+      const r = 0.002 + 0.012 * s ** 3
+      const px = x * a + Math.cos(phase * 0.5) * 0.018
+      const py = 1 - ((y + travel * (0.009 + v * 0.012)) % 1)
+      dot(px, py, r, r, (0.5 + 0.42 * Math.sin(phase * 2.4)) * (0.26 + 0.71 * s))
+    }
+    for (let i = 0; i < 5; i++) {
+      const r = rw * [1, 0.77, 1.13, 0.51, 0.98][i],
+        t = travel * (0.68 + i * 0.28) + 3 * i
+      const x = a * 0.5 + r * Math.cos(t),
+        y = 0.75 + 0.155 * r * Math.sin(t)
+      dot(x, y, 0.044, 0.044, 0.85)
+      dot(x, y, 0.095, 0.004, 1)
+    }
+    if (seq.film) {
+      // Two waves of light leave the stage and follow the spreading cards.
+      for (const beat of [2.65, 9.26]) {
+        const phase = (seq.t - beat) / 1.32
+        if (phase < 0 || phase > 1) continue
+        const distance = 1 - (1 - phase) ** 2
+        for (let i = 0; i < 95; i++) {
+          const [u, v, k] = sparks[i],
+            angle = u * Math.PI * 2
+          const dx = Math.cos(angle) * (0.21 + 0.6 * v) * a
+          const dy = Math.sin(angle) * (0.24 + 0.39 * k)
+          const cx = a * 0.5 + distance * dx,
+            cy = 0.53 + distance * dy
+          const len = (1 - phase) * (0.04 + 0.08 * k)
+          const strength = Math.sin(Math.PI * phase) * (0.35 + 0.6 * v)
+          dot(cx, cy, 0.017, 0.017, strength)
+          const x1 = cx - dx * len,
+            y1 = cy - dy * len
+          const tx = -dy * 0.003,
+            ty = dx * 0.003
+          lights.push({
+            points: [
+              [x1 - tx, y1 - ty, 1],
+              [cx - tx, cy - ty, 1],
+              [cx + tx, cy + ty, 1],
+              [x1 + tx, y1 + ty, 1],
+            ],
+            alpha: clamp(strength * glow),
+          })
+        }
+        dot(a * 0.5, 0.575, a * 0.86, 0.028, 0.5 * (1 - phase))
+      }
+    }
+    const { top, height, x, w, bleed: p, foot } = heroSize(a, photo, seq, options)
+    const art = quad(x - w / 2 - p, top - p, w + 2 * p, height + 2 * p)
+    this.heroBounds = quad(x - Math.min(w * 0.5, height * 0.31), top, Math.min(w, height * 0.62), height)
+    const layers = [
+      layer('night', this.sky, screen),
+      ['photos', this.tiles.sheet, [...mirrors, ...cells]],
+      layer('shade', this.shade, screen),
+      layer('rings', this.rings, screen, clamp(open * glow)),
+      ['dust', this.glint, lights],
+    ]
+    if (photo.cut && open > 0.01) {
+      const span = 0.157
+      const srcHeight = height + 2 * p
+      const end = (foot - top + p) / srcHeight
+      const start = Math.max(0, end - span / (0.82 * srcHeight))
+      const reflected = quad(x - w / 2 - p, foot + span, w + 2 * p, -span)
+      layers.push([
+        'reflection',
+        photo.image,
+        [{ points: reflected, rect: [0, start, 1, end - start], alpha: 0, bottom: 0.32 * open * fade }],
+      ])
+    }
+    if (open < 1) {
+      layers.push(layer('backfill', this.blurred, screen, 0.56 * (1 - open)))
+      layers.push(layer('start', this.original, quad(x - w / 2, top, w, height), 1 - open ** 0.48))
+    }
+    layers.push(layer('hero', photo.image, art, (photo.cut ? 1 : open) * fade))
+    this.renderer.render(layers)
+  }
+  hit(x, y) {
+    if (this.heroBounds && inside(this.heroBounds, x, y)) return this.main
+    return this.visible
+      ?.slice()
+      .reverse()
+      .find((i) => i.alpha > 0.1 && inside(i.points, x, y))?.index
+  }
+  dispose() {
+    this.renderer.dispose()
+  }
+}

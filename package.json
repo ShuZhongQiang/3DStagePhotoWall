@@ -1,21 +1,27 @@
 {
   "name": "photo3d",
-  "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "version": "2.0.0",
+  "description": "时光环廊 · 本地 3D 照片墙",
+  "private": true,
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
-    "start": "webpack --mode development"
+    "test": "node --test tests",
+    "demo": "node scripts/demo.mjs",
+    "dev": "vite",
+    "start": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
   },
   "keywords": [],
   "author": "",
-  "license": "ISC",
+  "license": "MIT",
   "devDependencies": {
-    "webpack": "^5.72.1",
-    "webpack-cli": "^4.9.2"
+    "esbuild": "0.25.12",
+    "vite": "6.4.1"
   },
   "dependencies": {
-    "file-loader": "^6.2.0",
-    "url-loader": "^4.1.1"
+    "@rmbg/model-modnet": "0.0.1",
+    "mediabunny": "1.45.0",
+    "onnxruntime-web": "1.20.1",
+    "three": "0.160.1"
   }
 }

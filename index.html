@@ -1,25 +1,81 @@
-<!DOCTYPE html>
-<html>
-	<head>
-		<title>抖音同款环绕3D照片墙</title>
-		<meta charset="utf-8">
-		<meta name="viewport" content="width=device-width, user-scalable=no, minimum-scale=1.0, maximum-scale=1.0">
-		<link type="text/css" rel="stylesheet" href="./css/main.css">
-		<style></style>
-	</head>
-	<body>
-		<div id="container"></div>
-		<div class="plane">
-		</div>
-    <!-- 本项目 用到 ES6 语法请用node打开 或者使用 编译器的 server 打开 如用webStorm打开，或者使用 vs code 安装 Live Server 插件打开-->
-		<script src="./js/require.min.js"></script>
-		<!-- <script type="importmap">
-			{
-				"imports": {
-					"three": "./js/three.module.js"
-				}
-			}
-		</script> -->
-		<script type="module" src="./dist/js/index.js"></script>
-	</body>
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#03040b" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <title>时光环廊 · 3D 照片墙</title>
+    <link rel="icon" href="./src/orbit.svg" />
+    <link rel="stylesheet" href="./src/style.css" />
+  </head>
+  <body>
+    <main id="stage" aria-label="3D 照片墙">
+      <canvas id="screen" aria-label="照片舞台，拖动旋转，点击照片放大"></canvas>
+      <div id="clock" hidden><time></time><span></span></div>
+      <div id="loading"><img src="./src/orbit.svg" alt="" /><span>时光环廊</span></div>
+    </main>
+    <header class="chrome">
+      <div class="brand"><img src="./src/orbit.svg" alt="" /><strong>时光环廊</strong></div>
+      <nav class="glass" aria-label="播放模式">
+        <button data-mode="film" aria-pressed="true"><i data-icon="film"></i>电影模式</button>
+        <button data-mode="album" aria-pressed="false"><i data-icon="layers"></i>自由相册</button>
+        <button data-mode="frame" aria-pressed="false"><i data-icon="monitor"></i>摆台模式</button>
+      </nav>
+      <div class="top-actions">
+        <button id="fullscreen" class="icon-btn" title="沉浸全屏 (F)" aria-label="沉浸全屏">
+          <i data-icon="expand"></i>
+        </button>
+        <button data-open="export" class="primary"><i data-icon="download"></i>导出视频</button>
+      </div>
+    </header>
+    <footer class="chrome">
+      <button class="manage" data-open="photos">
+        <span id="stack"></span>
+        <span class="text-pair"><b>照片管理</b><small id="count"></small></span>
+        <i data-icon="up"></i>
+      </button>
+      <div class="glass player">
+        <button class="icon-btn" id="replay" aria-label="重新播放" title="重新播放">
+          <i data-icon="replay"></i>
+        </button>
+        <button id="play" aria-label="暂停" title="暂停 (空格)"><i data-icon="pause"></i></button>
+        <div id="timeline">
+          <span id="now">00:00</span>
+          <input type="range" min="0" max="15" step="0.01" value="0" id="seek" aria-label="播放进度" />
+          <span id="total">00:15</span>
+        </div>
+        <button id="loop" class="icon-btn" aria-pressed="true" title="循环播放" aria-label="循环播放">
+          <i data-icon="repeat"></i>
+        </button>
+        <span id="hint" hidden></span>
+      </div>
+      <div class="tools">
+        <button data-open="music"><i data-icon="music"></i>音乐</button>
+        <span></span>
+        <button data-open="settings"><i data-icon="tune"></i>调节</button>
+      </div>
+    </footer>
+    <button id="leave" class="glass icon-btn" title="退出沉浸播放" aria-label="退出沉浸播放" hidden>
+      <i data-icon="contract"></i>
+    </button>
+    <dialog id="panel" aria-labelledby="panel-title">
+      <div class="panel-heading">
+        <h2 id="panel-title"></h2>
+        <button class="icon-btn close" aria-label="关闭"><i data-icon="close"></i></button>
+      </div>
+      <div id="body"></div>
+    </dialog>
+    <dialog id="lightbox" aria-label="照片预览">
+      <button class="icon-btn close" aria-label="关闭预览"><i data-icon="close"></i></button>
+      <img alt="相册原图" />
+      <div>
+        <button class="icon-btn" id="prev" aria-label="上一张"><i data-icon="left"></i></button><span></span
+        ><button class="icon-btn" id="next" aria-label="下一张"><i data-icon="right"></i></button>
+      </div>
+    </dialog>
+    <div id="toast" role="status"></div>
+    <div id="drop" hidden>松开以添加照片</div>
+    <script type="module" src="./src/app.js"></script>
+  </body>
 </html>

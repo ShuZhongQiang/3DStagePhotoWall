@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>照片导入回归</title>
+  </head>
+  <body>
+    <h1>相册本机测试</h1>
+    <pre>正在测试...</pre>
+    <main></main>
+    <script type="module">
+      import { compress, store, loadProject, image, demo, resolve } from '../src/library.js'
+      import { wallImages } from '../src/light.mjs'
+      const report = document.querySelector('pre')
+      try {
+        const p = demo()
+        const assets = await Promise.all(
+          [0, 1, 5].map(async (n) => {
+            const response = await fetch(resolve(n))
+            return new File([await response.blob()], 'photo.jpg', { type: 'image/jpeg' })
+          }),
+        )
+        p.photos = await Promise.all(assets.map(compress))
+        await store(p, 'test-import')
+        const copy = loadProject(JSON.parse(JSON.stringify(await store(null, 'test-import'))))
+        const items = await wallImages(
+          copy.photos.map((photo) => photo.src),
+          image,
+        )
+        if (
+          items.length !== 3 ||
+          items[0].width !== 760 ||
+          items[1].height !== 1000 ||
+          items[2].width !== 800
+        )
+          throw Error('图片数量或尺寸不对')
+        for (const img of items) {
+          img.style.width = '150px'
+          document.querySelector('main').append(img)
+        }
+        report.textContent = 'PASS · 3 张照片已压缩、写入 IndexedDB 并重新解码。'
+      } catch (e) {
+        report.textContent = 'FAIL · ' + e.message
+      }
+    </script>
+  </body>
+</html>

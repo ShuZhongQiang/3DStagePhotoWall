@@ -1,0 +1,16 @@
+export const defaults = {
+  speed: 1,
+  tilt: 1,
+  rows: 3,
+  scale: 1,
+  offset: 0,
+  glow: 1,
+  duration: 15,
+  clock: false,
+  eco: true,
+  cycle: true,
+  loop: true,
+  night: false,
+  volume: 0.7,
+  start: 0,
+}
