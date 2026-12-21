@@ -41,6 +41,9 @@ export function wall(a, count, seq, options, drag = 0, zoom = 1) {
   const focus = 0.44 - 0.012 * narrow
   const magnification =
     zoom * (1 + 0.025 * Math.sin(travel * 0.58) + 0.049 * pulse + 0.11 * narrow - 0.055 * layers)
+  // A card only casts a floor reflection while it actually rests on the floor.
+  // In the film the rows lift and drift apart, so the floor lets go of them.
+  const grounded = seq.film ? 1 - smooth(layers, 0.1, 0.4) : 1
   for (let row = 0; row < rows; row++) {
     const h = row - (rows - 1) / 2
     const separate = seq.film ? smooth(seq.t, 7.6, 10.3) : layers
@@ -103,12 +106,32 @@ export function wall(a, count, seq, options, drag = 0, zoom = 1) {
       const turn = Math.floor((angle + Math.PI) / tau)
       const slot = i - turn * columns + row * Math.ceil(count / rows)
       const index = ((slot % count) + count) % count
+      // Floor reflection: mirrored across the card's foot, compressed in depth
+      // and only present while the card stands on the floor. It fades as the
+      // card lifts off, so the reflection never travels with a flying photo.
+      const floor = settled > 0.78 ? smooth(settled, 0.78, 0.99) * grounded : 0
+      let mirror
+      if (row === rows - 1 && floor > 0.004 && alpha > 0) {
+        const [tl, tr, br, bl] = points
+        const lift = 0.003
+        const footL = [bl[0], bl[1] + lift, bl[2]],
+          footR = [br[0], br[1] + lift, br[2]]
+        const kx = 0.42,
+          ky = 0.5
+        mirror = [
+          [footL[0] + (footL[0] - tl[0]) * kx, footL[1] + (footL[1] - tl[1]) * ky, footL[2]],
+          [footR[0] + (footR[0] - tr[0]) * kx, footR[1] + (footR[1] - tr[1]) * ky, footR[2]],
+          footR,
+          footL,
+        ]
+      }
       items.push({
         points,
         index,
         z,
         alpha,
-        bottomRow: row === rows - 1,
+        floor: alpha * floor * 0.74,
+        mirror,
         brightness: (calm ? 0.88 : 0.97) + pulse * 0.14,
       })
     }

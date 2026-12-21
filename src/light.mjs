@@ -113,6 +113,76 @@ export function backdrop(a, pixels) {
   return ctx.canvas
 }
 
+// Blurred, dimmed, half-resolution copy used for floor reflections. Scaling
+// down keeps the extra texture cheap and adds the softness a real floor gives.
+export function soften(image, blur = 3, brightness = 0.68, saturation = 0.88, scale = 0.5) {
+  const w = Math.max(1, Math.round(image.width * scale)),
+    h = Math.max(1, Math.round(image.height * scale))
+  const ctx = surface(w, h)
+  if ('filter' in ctx) ctx.filter = `blur(${blur}px) brightness(${brightness}) saturate(${saturation})`
+  else ctx.globalAlpha = brightness
+  ctx.imageSmoothingQuality = 'high'
+  ctx.drawImage(image, 0, 0, w, h)
+  return ctx.canvas
+}
+
+// A polished darkroom floor: broad warm sheen pooling under the turntable,
+// soft vertical light drags, and ripple cuts so the glow reads as a surface
+// instead of a flat gradient. Anchored to the screen, independent of cards.
+export function floorGloss(a, pixels) {
+  const h = Math.min(1400, Math.max(800, pixels), 3500 / a)
+  const ctx = surface(a * h, h)
+  const W = a
+  ctx.scale(h, h)
+  const rand = seedRandom(604)
+  ctx.globalCompositeOperation = 'lighter'
+  aura(ctx, W * 0.5, 0.772, W * 0.5, 0.048, '255,122,54', 0.2)
+  aura(ctx, W * 0.5, 0.8, W * 0.36, 0.06, '255,158,82', 0.16)
+  aura(ctx, W * 0.5, 0.845, W * 0.5, 0.11, '196,72,32', 0.12)
+  aura(ctx, W * 0.5, 0.905, W * 0.62, 0.09, '120,44,20', 0.1)
+  // Vertical light drags: stronger near the horizon, dissolving as they fall.
+  for (let i = 0; i < 54; i++) {
+    const u = rand() * 2 - 1
+    const x = W * 0.5 + Math.sign(u) * Math.abs(u) ** 1.55 * W * 0.47
+    const reach = 0.03 + rand() * 0.095
+    const edge = 1 - Math.abs(u) ** 1.4 * 0.55
+    aura(
+      ctx,
+      x,
+      0.772 + reach * 0.55,
+      0.004 + rand() * 0.011,
+      reach,
+      rand() < 0.45 ? '255,196,120' : '255,126,62',
+      (0.05 + rand() * 0.075) * edge,
+    )
+  }
+  // Low, wide reflection of the turntable's amber core right under the figure.
+  aura(ctx, W * 0.5, 0.79, Math.min(0.26, W * 0.3), 0.026, '255,206,146', 0.22)
+  // Ripple cuts: thin arcs around the stage center carve the sheen into bands.
+  ctx.globalCompositeOperation = 'destination-out'
+  ctx.strokeStyle = '#000'
+  for (let i = 0; i < 40; i++) {
+    const k = rand(),
+      ry = 0.02 + k * k * 0.27,
+      rx = Math.min(W * 0.68, ry * (2.6 + rand() * 2.8))
+    ctx.globalAlpha = 0.06 + rand() * 0.14
+    ctx.lineWidth = 0.0014 + rand() * 0.003
+    ctx.beginPath()
+    ctx.ellipse(
+      W * 0.5,
+      0.735,
+      rx,
+      ry,
+      0,
+      Math.PI * (0.12 + rand() * 0.12),
+      Math.PI * (0.76 + rand() * 0.12),
+    )
+    ctx.stroke()
+  }
+  ctx.globalAlpha = 1
+  return ctx.canvas
+}
+
 export function platform(a, pixels) {
   const h = Math.min(1600, Math.max(900, pixels), 3500 / a)
   const c = surface(a * h, h),

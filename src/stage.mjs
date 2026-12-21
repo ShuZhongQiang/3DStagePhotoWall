@@ -1,5 +1,5 @@
 import { createRenderer, quad } from './render.mjs'
-import { backdrop, platform, glint, vignette, tiles, picture, seedRandom, softFill } from './light.mjs'
+import { backdrop, platform, glint, vignette, tiles, picture, seedRandom, softFill, soften, floorGloss } from './light.mjs'
 import { sequence, heroSize, clamp, wall, inside } from './animation.mjs'
 
 const random = seedRandom(8760)
@@ -18,12 +18,16 @@ export class Stage {
     if (this.images !== images) {
       this.images = images
       this.tiles = tiles(images)
+      // Soft, dimmed sheet for floor reflections only; cards stay crisp.
+      this.tiles.reflect = soften(this.tiles.sheet, 3, 0.7, 0.84, 0.5)
     }
     this.main = main
     this.frameIndex = undefined
     this.original = original
     this.blurred = softFill(this.original)
     this.photo = { ...picture(cutout || this.original, !!cutout), cut: !!cutout }
+    if (this.photo.cut)
+      this.photo.reflect = soften(this.photo.image, 4, 0.76, 0.86, 0.5)
   }
   resize(w, h) {
     if (w === this.width && h === this.height) return
@@ -32,6 +36,7 @@ export class Stage {
     this.renderer.resize(w, h)
     this.a = w / h
     this.sky = backdrop(this.a, h)
+    this.gloss = floorGloss(this.a, h)
     this.rings = platform(this.a, h)
     this.shade = vignette(this.a)
     this.screen = quad(0, 0, this.a, 1)
@@ -56,19 +61,9 @@ export class Stage {
     const mirrors = []
     for (const cell of cells) {
       cell.rect = this.tiles.rects[cell.index]
-      const [tl, tr, br, bl] = cell.points
-      const fx = (u, v) => [v[0] + (v[0] - u[0]) * 0.55, v[1] + (v[1] - u[1]) * 0.85, v[2]]
-      // Flip the image vertically, fading towards the viewer.
-      if (cell.bottomRow) {
-        const left = [bl[0], bl[1] + 0.006, bl[2]],
-          right = [br[0], br[1] + 0.006, br[2]]
-        mirrors.push({
-          rect: cell.rect,
-          points: [fx(tl, left), fx(tr, right), right, left],
-          alpha: 0,
-          bottom: cell.alpha * 0.47,
-        })
-      }
+      // The floor reflection belongs to the stage: same projected foot, but
+      // drawn from the blurred sheet as its own layer below the vignette.
+      if (cell.mirror) mirrors.push({ rect: cell.rect, points: cell.mirror, alpha: 0, bottom: cell.floor })
     }
     const lights = []
     const glow = options.glow * (0.92 + 0.13 * Math.sin(travel * 2) + pulse * 0.4)
@@ -90,6 +85,14 @@ export class Stage {
         y = 0.75 + 0.155 * r * Math.sin(t)
       dot(x, y, 0.044, 0.044, 0.85)
       dot(x, y, 0.095, 0.004, 1)
+    }
+    // Slow glints crawling across the polished floor.
+    for (let i = 0; i < 9; i++) {
+      const [sx, sy, sz, sv] = sparks[120 + i]
+      const gx = ((sx + travel * (0.012 + sz * 0.022)) % 1.08) * a
+      const gy = 0.79 + sy * 0.16
+      const flick = Math.max(0, Math.sin(travel * (0.55 + sv * 0.6) + i * 2.1)) ** 3
+      dot(gx, gy, 0.008 + sz * 0.02, 0.0012 + sv * 0.0012, 0.24 * flick)
     }
     if (seq.film) {
       // Two waves of light leave the stage and follow the spreading cards.
@@ -129,21 +132,27 @@ export class Stage {
     this.heroBounds = quad(x - Math.min(w * 0.5, height * 0.31), top, Math.min(w, height * 0.62), height)
     const layers = [
       layer('night', this.sky, screen),
-      ['photos', this.tiles.sheet, [...mirrors, ...cells]],
+      ['photos', this.tiles.sheet, cells],
       layer('shade', this.shade, screen),
+      // Floor sheen and reflections live above the vignette so the stage floor
+      // stays lit, while the card bottoms still sink into the shadow.
+      layer('gloss', this.gloss, screen, clamp(open * (0.74 + 0.1 * Math.sin(travel * 0.9) + pulse * 0.22))),
+      ['mirror', this.tiles.reflect, mirrors],
       layer('rings', this.rings, screen, clamp(open * glow)),
       ['dust', this.glint, lights],
     ]
     if (photo.cut && open > 0.01) {
       const span = 0.157
+      const squash = 0.58
       const srcHeight = height + 2 * p
       const end = (foot - top + p) / srcHeight
       const start = Math.max(0, end - span / (0.82 * srcHeight))
-      const reflected = quad(x - w / 2 - p, foot + span, w + 2 * p, -span)
+      const depth = span * squash
+      const reflected = quad(x - w / 2 - p, foot + depth, w + 2 * p, -depth)
       layers.push([
         'reflection',
-        photo.image,
-        [{ points: reflected, rect: [0, start, 1, end - start], alpha: 0, bottom: 0.32 * open * fade }],
+        photo.reflect || photo.image,
+        [{ points: reflected, rect: [0, start, 1, end - start], alpha: 0, bottom: 1.15 * open * fade }],
       ])
     }
     if (open < 1) {
