@@ -239,6 +239,29 @@ export function glint(p) {
   return c.canvas
 }
 
+// Flat colour swatch used by the flash, exposure and charge-dim overlays.
+export function solid(color) {
+  const ctx = surface(1, 1)
+  ctx.fillStyle = color
+  ctx.fillRect(0, 0, 1, 1)
+  return ctx.canvas
+}
+
+// Expanding ground shock ring for the 2.8125 burst; tinted by the palette.
+export function shockRing(p) {
+  const ctx = surface(256, 256)
+  const g = ctx.createRadialGradient(128, 128, 0, 128, 128, 128)
+  g.addColorStop(0, `rgba(${p.glint[0]},0)`)
+  g.addColorStop(0.64, `rgba(${p.glint[0]},0)`)
+  g.addColorStop(0.78, `rgba(${p.glint[0]},0.32)`)
+  g.addColorStop(0.85, `rgba(255,244,224,0.96)`)
+  g.addColorStop(0.9, `rgba(${p.glint[1]},0.42)`)
+  g.addColorStop(1, `rgba(${p.glint[0]},0)`)
+  ctx.fillStyle = g
+  ctx.fillRect(0, 0, 256, 256)
+  return ctx.canvas
+}
+
 export function vignette(a, p) {
   const look = p.vignette
   const ctx = surface(512, 512)

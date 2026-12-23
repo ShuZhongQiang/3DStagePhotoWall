@@ -1,3 +1,5 @@
+import { BEATS } from './cues.mjs'
+
 export const clamp = (v, min = 0, max = 1) => Math.max(min, Math.min(max, v))
 const mix = (x, y, t) => x + (y - x) * t
 const tau = 2 * Math.PI
@@ -5,22 +7,9 @@ const smooth = (t, a, b) => {
   const k = clamp((t - a) / (b - a))
   return k * k * (3 - 2 * k)
 }
-// Fast arrival, long settle: used for the gathering rush so the four acts do
-// not all share one soft curve.
+// Fast arrival, long settle.
 const easeOut = (k) => 1 - (1 - k) ** 4
 const noise = (n) => Math.sin(n * 123.354 + 45.33) * 0.5 + 0.5
-
-// Area under a smoothstep ramp from a to b, integrated up to t. Subtracting
-// two ramps turns `t` into a clock that pauses between the gathering and the
-// layer drift, leaving a deliberate beat of stillness instead of a slow drift.
-const rampArea = (t, a, b) => {
-  if (t <= a) return 0
-  if (t >= b) return t - (a + b) / 2
-  const k = (t - a) / (b - a)
-  return (b - a) * (k ** 3 - k ** 4 / 2)
-}
-const heldClock = (t) =>
-  t - (rampArea(t, 3.25, 3.6) - rampArea(t, 7.1, 7.45))
 
 // Stateless film timeline. Playback, scrubbing and frame-by-frame video export
 // sample identical transforms, independently of the display refresh rate.
@@ -29,18 +18,97 @@ export function sequence(time, mode, options, reduced = false) {
   const film = mode === 'film',
     calm = mode === 'frame'
   const t = film ? clamp(time / duration) * 15 : time
-  const open = film ? smooth(t, 0.22, 2.25) * (1 - smooth(t, 13.35, 14.92)) : 1
-  const gather = film ? easeOut(clamp((t - 0.6) / 2.75)) * (1 - smooth(t, 12.85, 14.8)) : 1
-  const layers = film ? smooth(t, 7.8, 10.35) * (1 - smooth(t, 12.85, 14.6)) : calm ? 0.34 : 0.48
-  const travel = film
-    ? heldClock(t) + smooth(t, 1, 3) * 1.65 + smooth(t, 8, 10) * 1.68
-    : t * (calm ? 0.22 : 0.7)
-  // The second wave is deliberately softer than the opening one.
-  const pulse =
-    reduced || !film
+  // Reduced motion skips the flash-cut opening entirely and sits on the
+  // settled wall (the ~t=5 state) with only a gentle optional orbit.
+  if (film && reduced) {
+    return {
+      t,
+      open: 1,
+      gather: 1,
+      layers: 0,
+      travel: t * speed,
+      pulse: 0,
+      film,
+      calm,
+      reduced: true,
+      marquee: 0,
+      marqueeIndex: 0,
+      suck: 0,
+      charge: 0,
+      burst: 0,
+      flash: 0,
+      exposure: 0,
+      punch: 0,
+      shake: 0,
+      shock: 0,
+    }
+  }
+  const opened = film
+  const marquee = opened && t < BEATS.suck ? 1 : 0
+  const marqueeIndex =
+    !marquee
       ? 0
-      : Math.exp(-((t - 2.8) ** 2) * 3) + 0.56 * Math.exp(-((t - 9.5) ** 2) * 3)
-  return { t, open, gather, layers, travel: travel * speed, pulse, film, calm }
+      : t < BEATS.marquee[1]
+        ? 0
+        : t < BEATS.marquee[2]
+          ? 1
+          : t < BEATS.marquee[3]
+            ? 2
+            : 3
+  const suck = opened ? clamp((t - BEATS.suck) / (BEATS.charge - BEATS.suck)) ** 2.2 : 0
+  const charge = opened ? clamp((t - BEATS.charge) / (BEATS.burst - BEATS.charge)) : 0
+  const burst = opened && t >= BEATS.burst && t < BEATS.landEnd ? 1 : 0
+  const d = t - BEATS.burst
+  // Cap the full-white plateau so 30 fps export never shows more than two
+  // white frames, even when the 30s film runs at half speed.
+  const flashHold = Math.min(0.04, (2 / 30) * (15 / duration))
+  const flash =
+    opened && d >= 0
+      ? d <= flashHold
+        ? 1
+        : d < 0.14
+          ? Math.exp(-(d - flashHold) / 0.025)
+          : 0
+      : 0
+  const exposure = opened && d >= 0 && d < 1.5 ? Math.exp(-d / 0.18) : 0
+  const punch = opened && d >= 0 && d < 1.5 ? Math.exp(-d / 0.12) : 0
+  const shake = opened && d >= 0 && d < 1.0 ? Math.exp(-d / 0.08) : 0
+  const shockT = (t - BEATS.burst) / (3.35 - BEATS.burst)
+  const shock = opened && shockT > 0 && shockT < 1 ? shockT : 0
+  const open = opened ? smooth(t, BEATS.suck, 1.64) * (1 - smooth(t, BEATS.returnStart, BEATS.accent4)) : 1
+  const gather = opened ? smooth(t, BEATS.landStart, BEATS.landEnd) : 1
+  const layers = opened
+    ? smooth(t, BEATS.layersStart, BEATS.accent2) * (1 - smooth(t, BEATS.returnStart, BEATS.accent4))
+    : calm
+      ? 0.34
+      : 0.48
+  const travel = opened
+    ? t + smooth(t, 1.4, 3.0) * 1.4 + smooth(t, BEATS.layersStart, BEATS.accent2) * 1.3
+    : t * (calm ? 0.22 : 0.7)
+  const pulse = opened
+    ? Math.exp(-((t - BEATS.burst) ** 2) * 3) + 0.72 * Math.exp(-((t - BEATS.accent2) ** 2) * 3)
+    : 0
+  return {
+    t,
+    open,
+    gather,
+    layers,
+    travel: travel * speed,
+    pulse,
+    film,
+    calm,
+    reduced: false,
+    marquee,
+    marqueeIndex,
+    suck,
+    charge,
+    burst,
+    flash,
+    exposure,
+    punch,
+    shake,
+    shock,
+  }
 }
 
 // Shared scratch for projecting one card's four corners. Reusing it keeps
@@ -106,6 +174,11 @@ export function wall(a, count, seq, options, drag = 0, zoom = 1, cache = null) {
   const { gather, layers, travel, pulse, calm } = seq
   const items = cache ? cache.cells : []
   if (cache) items.length = 0
+  const opening = seq.film && !seq.reduced
+  // Before the burst the stage belongs to the marquee, hero and suck layers.
+  if (opening && seq.t < BEATS.burst) return items
+  const flying = opening && seq.t < BEATS.landEnd
+  const gatherNow = flying ? 1 : gather
   const rows = options.rows
   const narrow = clamp((1.28 - a) / 0.8)
   const cellHeight = (0.417 - 0.058 * narrow) / rows
@@ -143,9 +216,9 @@ export function wall(a, count, seq, options, drag = 0, zoom = 1, cache = null) {
       const r1 = noise(key * 6.3),
         r2 = noise(key * 5.3 + 1),
         r3 = noise(key * 4)
-      const settled = smooth(gather, r3 * 0.26, 0.77 + r1 * 0.23)
+      const settled = smooth(gatherNow, r3 * 0.26, 0.77 + r1 * 0.23)
       const burst = 1 - settled
-      const spread = (1 - gather) * (0.17 + 0.95 * seq.open)
+      const spread = (1 - gatherNow) * (0.17 + 0.95 * seq.open)
       const theta = angle + burst * (r2 - 0.5) * 0.74
       const s = Math.sin(theta),
         c = Math.cos(theta)
@@ -183,6 +256,37 @@ export function wall(a, count, seq, options, drag = 0, zoom = 1, cache = null) {
         (corners[1] > 1 && corners[4] > 1 && corners[7] > 1 && corners[10] > 1)
       )
         continue
+      // Burst → landing: cards leave the hero centre along a polar spiral and
+      // settle on their wall spot, staggered by r2 and bouncing 1.06 → 1.0.
+      let flightP = 1,
+        flightAlpha = 1
+      if (flying) {
+        const arrive = BEATS.landStart + r2 * 0.75
+        flightP = clamp((seq.t - BEATS.burst) / (arrive - BEATS.burst))
+        const cfx = (corners[0] + corners[3] + corners[6] + corners[9]) / 4
+        const cfy = (corners[1] + corners[4] + corners[7] + corners[10]) / 4
+        const rf = Math.hypot(cfx - a / 2, cfy - focus)
+        const af = Math.atan2(cfy - focus, cfx - a / 2)
+        const radiusNow = rf * (1 - (1 - flightP) ** 3)
+        const ang = af + (r3 - 0.5) * 1.2 * (1 - flightP)
+        const cx = a / 2 + radiusNow * Math.cos(ang)
+        const cy = focus + radiusNow * Math.sin(ang)
+        let scaleNow = 0.2 + 0.8 * flightP
+        if (flightP >= 1) {
+          const since = seq.t - arrive
+          const dur = Math.min(0.12, BEATS.landEnd - arrive)
+          if (dur > 0 && since < dur) {
+            const k = since / dur
+            scaleNow *= 1 + 0.06 * (1 - k) ** 2
+          }
+        }
+        for (let c = 0; c < 4; c++) {
+          const o = c * 3
+          corners[o] = cx + (corners[o] - cfx) * scaleNow
+          corners[o + 1] = cy + (corners[o + 1] - cfy) * scaleNow
+        }
+        flightAlpha = smooth(seq.t, BEATS.burst, BEATS.burst + 0.03)
+      }
       let cell = null,
         points
       if (cache) {
@@ -212,7 +316,8 @@ export function wall(a, count, seq, options, drag = 0, zoom = 1, cache = null) {
       const alpha = clamp(
         smooth(seq.open, 0.015, 0.62) *
           (0.75 + 0.19 * noise(key * 31) + pulse * 0.08) *
-          (1 - center * 0.55),
+          (1 - center * 0.55) *
+          flightAlpha,
       )
       // Replace slots only behind the camera, so long albums also get a turn.
       const turn = Math.floor((angle + Math.PI) / tau)
@@ -221,7 +326,12 @@ export function wall(a, count, seq, options, drag = 0, zoom = 1, cache = null) {
       // Floor reflection: mirrored across the card's foot, compressed in depth
       // and only present while the card stands on the floor. It fades as the
       // card lifts off, so the reflection never travels with a flying photo.
-      const floor = settled > 0.78 ? smooth(settled, 0.78, 0.99) * grounded : 0
+      const floorBase = flying
+        ? smooth(flightP, 0.86, 1)
+        : settled > 0.78
+          ? smooth(settled, 0.78, 0.99)
+          : 0
+      const floor = floorBase * grounded
       let mirror
       if (row === rows - 1 && floor > 0.004 && alpha > 0) {
         const lift = 0.003
@@ -263,6 +373,7 @@ export function wall(a, count, seq, options, drag = 0, zoom = 1, cache = null) {
       const brightness = (calm ? 0.88 : 0.97) + pulse * 0.14
       if (cache) {
         cell.index = index
+        cell.key = key
         cell.z = z
         cell.alpha = alpha
         cell.floor = alpha * floor * 0.74
@@ -273,6 +384,7 @@ export function wall(a, count, seq, options, drag = 0, zoom = 1, cache = null) {
         items.push({
           points,
           index,
+          key,
           z,
           alpha,
           floor: alpha * floor * 0.74,
@@ -292,8 +404,22 @@ export function heroSize(a, photo, seq, options) {
   const goal = Math.min((size * options.scale) / sh, (a * (photo.cut ? 0.72 : 0.6)) / sw)
   const initial = Math.min(0.735, a / ratio)
   const bob = calm ? 0.014 * Math.sin(0.7 * travel) : 0
-  const height = mix(initial, goal, open)
-  const top = mix(0.5 - initial * 0.5, (photo.cut ? 0.754 : 0.485 + goal / 2) - goal * base, open)
+  const rawHeight = mix(initial, goal, open)
+  const rawTop = mix(0.5 - initial * 0.5, (photo.cut ? 0.754 : 0.485 + goal / 2) - goal * base, open)
+  // Opening: the hero swells as photos are drawn in, coils down during the
+  // charge, then takes a 5% accent bounce on the BGM downbeat (3.75).
+  let env = 1
+  if (seq.film && !seq.reduced) {
+    const t = seq.t
+    if (t >= BEATS.suck && t < BEATS.charge) env = 1 + 0.12 * seq.suck
+    else if (t >= BEATS.charge && t < BEATS.burst) env = 1.12 - 0.18 * seq.charge
+    if (t >= BEATS.bgm && t < BEATS.bgm + 0.3) {
+      const k = (t - BEATS.bgm) / 0.3
+      env *= 1 + 0.05 * (1 - k) ** 2
+    }
+  }
+  const height = rawHeight * env
+  const top = rawTop + (rawHeight - height) * 0.5
   const subjectX = a / 2 + open * (options.offset * 0.15 * Math.min(1, a) + bob)
   return {
     height,

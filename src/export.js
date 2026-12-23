@@ -17,7 +17,7 @@ export function exportPanel({ app, body, submit, select, refresh }) {
   body.innerHTML = `<section><h3>视频画幅</h3><div class="row" id="ratios"></div></section>
     <section><h3>清晰度</h3><div class="row" id="quality"></div></section>
     <section><h3>电影时长</h3><div class="row" id="duration"></div>
-      <label class="switch gap">包含当前配乐<input id="with-audio" type="checkbox" role="switch" ${music ? 'checked' : 'disabled'}></label>
+      <label class="switch gap">包含音乐与音效<input id="with-audio" type="checkbox" role="switch" ${music ? 'checked' : 'disabled'}></label>
       <small id="sound-label"></small></section>
     <section>${submit(icon('download') + '生成视频', 'encode', 'wide primary')}
     <p id="size"></p><p>将从电影片头开始，无界面、无水印。优先生成 MP4，部分浏览器使用 WebM。</p></section>`
@@ -72,7 +72,9 @@ export function exportPanel({ app, body, submit, select, refresh }) {
     },
   )
   describe()
-  $('#sound-label').textContent = music?.name || '可先在「音乐」中选择配乐'
+  $('#sound-label').textContent = music
+    ? music.name + ' · 取消勾选仅保留片头与落位音效'
+    : '当前无配乐 · 导出仍含片头与落位音效'
   $('#encode').onclick = async () => {
     const withMusic = $('#with-audio').checked
     body.innerHTML = `<section><h3 id="status">正在准备画面…</h3><progress value="0" max="1"></progress>
@@ -85,7 +87,7 @@ export function exportPanel({ app, body, submit, select, refresh }) {
     }
     try {
       const { encode } = await import('./encoder.js')
-      const track = withMusic ? await app.sound.mix(app.project, options.duration) : null
+      const track = await app.sound.mix(app.project, options.duration, { bgm: withMusic })
       if (ac.signal.aborted) return
       blob = await encode(app, ...dims(), track, ac.signal, update)
       if (ac.signal.aborted) return

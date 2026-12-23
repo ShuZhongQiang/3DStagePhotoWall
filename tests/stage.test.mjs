@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { wall, sequence, heroSize, inside } from '../src/animation.mjs'
+import { BEATS, SFX, marqueeIndices } from '../src/cues.mjs'
 import { defaults as options } from '../src/options.mjs'
 import { embedAlbum } from '../src/portable.mjs'
 
@@ -76,4 +77,74 @@ test('Portable viewer does not interpret album text as HTML', () => {
   const out = embedAlbum('ALBUM_CONTENT', value)
   assert.ok(!out.includes('<'))
   assert.deepEqual(JSON.parse(out), value)
+})
+
+test('Opening channels follow the cue sheet', () => {
+  const at0 = sequence(0, 'film', options)
+  assert.equal(at0.marquee, 1)
+  assert.equal(at0.marqueeIndex, 0)
+  const mid = sequence(1.5, 'film', options)
+  assert.equal(mid.marquee, 0)
+  assert.ok(mid.open > 0)
+  const pre = sequence(BEATS.burst - 0.01, 'film', options)
+  assert.equal(pre.suck, 1)
+  assert.ok(pre.charge > 0.9 && pre.charge <= 1)
+  const after = sequence(2.9, 'film', options)
+  assert.ok(after.flash > 0)
+  assert.ok(after.punch > 0)
+  assert.ok(after.gather < 1)
+})
+
+test('Settled wall window holds gather at 1 and layers rise to the second accent', () => {
+  for (const duration of [15, 30]) {
+    const o = { ...options, duration }
+    let prev = -1
+    for (let unit = BEATS.landEnd; unit <= BEATS.returnStart + 0.001; unit += 0.05) {
+      const seq = sequence((unit / 15) * duration, 'film', o)
+      assert.equal(seq.gather, 1)
+      if (unit <= BEATS.accent2) {
+        assert.ok(seq.layers >= prev - 1e-12)
+        prev = seq.layers
+      }
+    }
+    assert.equal(sequence((12 / 15) * duration, 'film', o).layers, 1)
+  }
+})
+
+test('Burst cards stay hidden before the hit and launch from the centre', () => {
+  const a = 16 / 9
+  const before = wall(a, 16, sequence(2.7, 'film', options), options)
+  assert.ok(before.every((card) => card.alpha === 0))
+  const during = wall(a, 16, sequence(2.83, 'film', options), options)
+  assert.ok(during.length > 0)
+  const cx = a / 2
+  const cy = 0.44 - 0.012 * Math.max(0, Math.min(1, (1.28 - a) / 0.8))
+  for (const card of during) {
+    assert.ok(card.alpha > 0)
+    for (const p of card.points) assert.ok(Math.hypot(p[0] - cx, p[1] - cy) <= 0.12)
+  }
+})
+
+test('Beat sheet keeps the gate, burst and landing inside the timeline', () => {
+  assert.equal(BEATS.bgm, 3.75)
+  assert.equal(BEATS.burst, 2.8125)
+  for (const duration of [15, 30]) assert.ok(BEATS.landEnd <= duration * 0.3)
+  for (const count of [1, 2, 3, 16, 120]) {
+    const shots = marqueeIndices(count, 0)
+    assert.equal(shots.length, 4)
+    assert.equal(shots[0], 0)
+    assert.equal(shots[3], shots[0])
+    assert.ok(shots.every((i) => i >= 0 && i < count))
+  }
+})
+
+test('SFX cue table is ordered inside the 15-unit timeline', () => {
+  assert.ok(SFX.length >= 10)
+  for (const cue of SFX) {
+    assert.ok(cue.at >= 0 && cue.at < 15)
+    assert.ok(cue.gain > 0 && cue.rate > 0)
+  }
+  for (let i = 1; i < SFX.length; i++) assert.ok(SFX[i].at >= SFX[i - 1].at)
+  assert.ok(SFX.some((cue) => cue.cue === 'boom' && cue.at === BEATS.burst))
+  assert.ok(SFX.some((cue) => cue.cue === 'snap' && cue.at === BEATS.bgm))
 })

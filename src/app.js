@@ -13,18 +13,15 @@ const stage = new Stage($('#screen'))
 const seek = $('#seek')
 const motionQuery = matchMedia('(prefers-reduced-motion: reduce)')
 let reduced = motionQuery.matches
-// The opening (0–3.38s) is played in full once per browser; later visits land
-// on the settled wall. Reduced-motion visitors never autoplay.
-let intro = false
-try {
-  intro = !reduced && !localStorage.getItem('seen-film')
-} catch {
-  intro = false
-}
+// Reduced motion parks on the settled wall (the ~t=5s state in 15-unit time)
+// instead of autoplaying the flash-cut opening. Everyone else starts at 0 and
+// sees the complete cold open on every visit.
+const stableFilmTime = (duration) => (5 / 15) * duration
+const demoProject = demo()
 let app = {
   stage,
-  project: demo(),
-  time: intro ? 0 : 3.38,
+  project: demoProject,
+  time: reduced ? stableFilmTime(demoProject.options.duration) : 0,
   mode: 'film',
   playing: !reduced,
   images: [],
@@ -236,8 +233,12 @@ function onMotionChange() {
     stage.dragging = false
     stage.dragVel = 0
     stage.zoom = stage.zoomTarget
+    if (app.mode === 'film') app.time = stableFilmTime(app.project.options.duration)
     document.body.classList.remove('quiet')
-  } else app.playing = true
+  } else {
+    app.playing = true
+    if (app.mode === 'film' && app.time >= app.project.options.duration) app.time = 0
+  }
   dirty = true
   syncControls()
   syncAudio()
@@ -258,6 +259,7 @@ async function boot() {
     await updatePhotos(demo())
     say('相册载入失败，已打开示例')
   }
+  if (reduced && app.mode === 'film') app.time = stableFilmTime(app.project.options.duration)
   resize()
   Object.assign(app, {
     save,
@@ -278,20 +280,13 @@ async function boot() {
   })
   interactions(app)
   editor(app)
-  if (intro) {
-    try {
-      localStorage.setItem('seen-film', '1')
-    } catch {
-      /* Storage may be unavailable in private contexts. */
-    }
-  }
   last = performance.now()
   animate(last)
   dismissLoading()
   document.addEventListener(
     'pointerdown',
     () => {
-      if (app.project.music) syncAudio()
+      syncAudio()
     },
     { once: true },
   )

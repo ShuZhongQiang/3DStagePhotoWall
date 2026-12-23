@@ -16,6 +16,7 @@ function playerTemplate() {
           'viewer.html',
           'stage.mjs',
           'animation.mjs',
+          'cues.mjs',
           'render.mjs',
           'light.mjs',
         ])
@@ -47,6 +48,8 @@ function offlineViewer() {
         read('node_modules/flatbuffers/LICENSE.txt'),
         'Mediabunny 1.45.0 | https://github.com/Vanilagy/mediabunny/tree/v1.45.0',
         read('node_modules/mediabunny/LICENSE'),
+        'Opening & landing SFX | src/sfx (original procedural synthesis)',
+        read('src/sfx/CREDITS.md'),
       ]
       this.emitFile({ type: 'asset', fileName: 'THIRD-PARTY-NOTICES.txt', source: notices.join('\n\n') })
       const core = files.filter((name) => !/onnx|ort-|matte|encoder|mediabunny|\.wasm/.test(name))

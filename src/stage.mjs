@@ -1,11 +1,29 @@
 import { createRenderer, quad } from './render.mjs'
-import { backdrop, platform, glint, vignette, tiles, picture, seedRandom, softFill, soften, floorGloss } from './light.mjs'
+import {
+  backdrop,
+  platform,
+  glint,
+  vignette,
+  tiles,
+  picture,
+  seedRandom,
+  softFill,
+  soften,
+  floorGloss,
+  solid,
+  shockRing,
+} from './light.mjs'
 import { sequence, heroSize, clamp, wall, inside, createWallCache } from './animation.mjs'
+import { BEATS, SNAP_CUES, marqueeIndices } from './cues.mjs'
 import { paletteById } from './palettes.mjs'
 
 const random = seedRandom(8760)
 const sparks = Array.from({ length: 164 }, () => [random(), random(), random(), random()])
 const layer = (name, img, points, alpha = 1, bottom = alpha) => [name, img, [{ points, alpha, bottom }]]
+const smooth = (t, a, b) => {
+  const k = clamp((t - a) / (b - a))
+  return k * k * (3 - 2 * k)
+}
 
 export class Stage {
   constructor(canvas) {
@@ -17,6 +35,10 @@ export class Stage {
     this.zoom = 1
     this.zoomTarget = 1
     this.wallCache = createWallCache()
+    this.ghostCache1 = createWallCache()
+    this.ghostCache2 = createWallCache()
+    this.flashTex = solid('#fff4e4')
+    this.dimTex = solid('#050302')
     this.setTheme('darkroom')
   }
   resetMotion() {
@@ -40,6 +62,7 @@ export class Stage {
     this.gloss = floorGloss(this.a, this.height, this.palette)
     this.rings = platform(this.a, this.height, this.palette)
     this.shade = vignette(this.a, this.palette)
+    this.shockTex = shockRing(this.palette)
   }
   buildPrints() {
     if (!this.images || !this.original) return
@@ -76,11 +99,60 @@ export class Stage {
     this.buildScenery()
     this.screen = quad(0, 0, this.a, 1)
   }
+  // Four hard-cut shots inside the first & a half beats. Shot 0 stays at rest
+  // so t=0 matches the final frame exactly; shots 1–3 punch in from 1.09 with
+  // alternating horizontal offsets that settle back to zero by the cut.
+  renderMarquee(seq, a) {
+    const idx = seq.marqueeIndex
+    const shots = marqueeIndices(this.images.length, this.main)
+    const isMain = idx === 0 || idx === 3
+    const img = isMain ? this.original : this.images[shots[idx]]
+    const ratio = isMain ? this.photo.ratio : img.width / img.height
+    const fit = Math.min(0.735, a / ratio)
+    let scale = 1,
+      dx = 0
+    if (idx !== 0) {
+      const start = BEATS.marquee[idx]
+      const end = idx === 3 ? BEATS.suck : BEATS.marquee[idx + 1]
+      const out = 1 - clamp((seq.t - start) / (end - start))
+      scale = 1 + 0.09 * out * out
+      dx = (idx % 2 ? 1 : -1) * 0.015 * out
+    }
+    const w = ratio * fit * scale
+    const h = fit * scale
+    const box = quad(a / 2 + dx - w / 2, 0.5 - h / 2, w, h)
+    const layers = [
+      layer('night', this.sky, this.screen),
+      layer('shade', this.shade, this.screen),
+      layer('backfill', this.blurred, this.screen, 0.22),
+      ['marquee', img, [{ points: box, alpha: 1, brightness: 1 }]],
+    ]
+    if (isMain && this.hasCut) {
+      // The cutout canvas carries shadow padding; draw it over the same padded
+      // rect the hero uses so its silhouette stays registered with the original.
+      const cutPad = h * this.photo.pad
+      layers.push([
+        'marquee-cut',
+        this.photo.image,
+        [
+          {
+            points: quad(a / 2 + dx - w / 2 - cutPad, 0.5 - h / 2 - cutPad, w + 2 * cutPad, h + 2 * cutPad),
+            alpha: 1,
+            brightness: 1,
+          },
+        ],
+      ])
+    }
+    this.heroBounds = box
+    this.visible = []
+    this.renderer.render(layers)
+  }
   render(time, mode, options, reduced = false) {
     const { a, screen } = this
-    let photo = this.photo
     const seq = sequence(time, mode, options, reduced)
-    const { travel, open, calm, pulse } = seq
+    if (seq.marquee) return this.renderMarquee(seq, a)
+    let photo = this.photo
+    const { travel, open, calm, pulse, film, t } = seq
     const frameCycle = calm && options.cycle && this.images.length > 1
     const index = frameCycle ? (this.main + Math.floor(time / 18)) % this.images.length : this.main
     if (index !== this.main) {
@@ -100,6 +172,53 @@ export class Stage {
       // drawn from the blurred sheet as its own layer below the vignette.
       if (cell.mirror) mirrors.push({ rect: cell.rect, points: cell.mirror, alpha: 0, bottom: cell.floor })
     }
+    // Two previous 30 fps samples become fading trails behind the burst cards.
+    const ghosts = []
+    if (film && !reduced && t >= BEATS.burst && t <= 3.9 && cells.length) {
+      const env = smooth(t, BEATS.burst, BEATS.burst + 0.1) * (1 - smooth(t, 3.8, 3.9))
+      if (env > 0.001) {
+        const prev1 = wall(
+          a,
+          this.images.length,
+          sequence(time - 1 / 30, mode, options, false),
+          options,
+          this.drag,
+          this.zoom,
+          this.ghostCache1,
+        )
+        const prev2 = wall(
+          a,
+          this.images.length,
+          sequence(time - 2 / 30, mode, options, false),
+          options,
+          this.drag,
+          this.zoom,
+          this.ghostCache2,
+        )
+        const byKey1 = new Map(prev1.map((cell) => [cell.key, cell]))
+        const byKey2 = new Map(prev2.map((cell) => [cell.key, cell]))
+        for (const cell of cells) {
+          const g2 = byKey2.get(cell.key)
+          if (g2)
+            ghosts.push({
+              points: g2.points,
+              rect: this.tiles.rects[g2.index],
+              alpha: env * 0.12,
+              bottom: env * 0.12,
+              brightness: g2.brightness,
+            })
+          const g1 = byKey1.get(cell.key)
+          if (g1)
+            ghosts.push({
+              points: g1.points,
+              rect: this.tiles.rects[g1.index],
+              alpha: env * 0.25,
+              bottom: env * 0.25,
+              brightness: g1.brightness,
+            })
+        }
+      }
+    }
     const lights = []
     // Reduced motion keeps the light points but stops them from drifting and
     // flickering; the waves and pulse are dropped entirely.
@@ -118,26 +237,31 @@ export class Stage {
     }
     for (let i = 0; i < 5; i++) {
       const r = rw * [1, 0.77, 1.13, 0.51, 0.98][i],
-        t = still * (0.68 + i * 0.28) + 3 * i
-      const x = a * 0.5 + r * Math.cos(t),
-        y = 0.75 + 0.155 * r * Math.sin(t)
+        t2 = still * (0.68 + i * 0.28) + 3 * i
+      const x = a * 0.5 + r * Math.cos(t2),
+        y = 0.75 + 0.155 * r * Math.sin(t2)
       dot(x, y, 0.044, 0.044, 0.85)
       dot(x, y, 0.095, 0.004, 1)
     }
-    // Slow glints crawling across the polished floor.
+    // Slow glints crawling across the polished floor; each snap adds a small
+    // landing shimmer along the bottom edge.
+    const landPulse =
+      film && !reduced && t >= 3.3 && t < 4.25
+        ? SNAP_CUES.reduce((sum, at) => sum + Math.exp(-(((t - at) / 0.055) ** 2)), 0)
+        : 0
     for (let i = 0; i < 9; i++) {
       const [sx, sy, sz, sv] = sparks[120 + i]
       const gx = ((sx + still * (0.012 + sz * 0.022)) % 1.08) * a
       const gy = 0.79 + sy * 0.16
       const flick = reduced ? 0.55 : Math.max(0, Math.sin(travel * (0.55 + sv * 0.6) + i * 2.1)) ** 3
-      dot(gx, gy, 0.008 + sz * 0.02, 0.0012 + sv * 0.0012, 0.24 * flick)
+      dot(gx, gy, 0.008 + sz * 0.02, 0.0012 + sv * 0.0012, 0.24 * flick + 0.5 * landPulse)
     }
     if (seq.film && !reduced) {
       // Two waves of light leave the stage and follow the spreading cards;
       // the second wash is held back a little so the beats are not identical.
       for (const [beat, gain] of [
-        [2.65, 1],
-        [9.26, 0.8],
+        [BEATS.burst, 1],
+        [BEATS.accent2, 0.8],
       ]) {
         const phase = (seq.t - beat) / 1.32
         if (phase < 0 || phase > 1) continue
@@ -169,11 +293,53 @@ export class Stage {
         dot(a * 0.5, 0.575, a * 0.86, 0.028, 0.5 * (1 - phase) * gain)
       }
     }
-    const { top, height, x, w, bleed: p, foot } = heroSize(a, photo, seq, options)
+    const hero = heroSize(a, photo, seq, options)
+    const { top, height, x, w, bleed: p, foot } = hero
     const art = quad(x - w / 2 - p, top - p, w + 2 * p, height + 2 * p)
     this.heroBounds = quad(x - Math.min(w * 0.5, height * 0.31), top, Math.min(w, height * 0.62), height)
+    // Spiral inhale: every non-hero print starts on an outer golden-angle ring
+    // and races inward, ending tiny and faded just before the charge.
+    const suckItems = []
+    if (film && !reduced && t >= BEATS.suck && t < BEATS.burst && seq.suck > 0 && seq.suck < 1 && this.images.length > 1) {
+      const { ratio, bounds } = photo
+      let centerX = x,
+        centerY = top + height / 2
+      if (photo.cut && bounds) {
+        const [bcx, bbase, , bsh] = bounds
+        centerX = x + (bcx - ratio / 2) * height
+        centerY = top + (bbase - bsh * 0.5) * height
+      }
+      const s = seq.suck
+      const diag = Math.hypot(a, 1)
+      const fadeSuck = 1 - smooth(s, 0.85, 1)
+      const spin = (1 - s) * 1.8
+      const scale = 0.22 - 0.16 * s
+      const half = (0.34 * scale) / 2
+      const cs = Math.cos(-spin),
+        sn = Math.sin(-spin)
+      let k = 0
+      for (let i = 0; i < this.images.length; i++) {
+        if (i === this.main) continue
+        const ang0 = k * 2.39996
+        const r0 = diag * (0.65 + 0.25 * ((k * 0.61803398875) % 1))
+        const rad = r0 * (1 - s)
+        const ang = ang0 + spin
+        const cx = centerX + Math.cos(ang) * rad
+        const cy = centerY + Math.sin(ang) * rad
+        const corner = (u, v) => [cx + u * cs - v * sn, cy + u * sn + v * cs, 1]
+        suckItems.push({
+          points: [corner(-half, -half), corner(half, -half), corner(half, half), corner(-half, half)],
+          rect: this.tiles.rects[i],
+          alpha: fadeSuck,
+          bottom: fadeSuck,
+          brightness: 1,
+        })
+        k++
+      }
+    }
     const layers = [
       layer('night', this.sky, screen),
+      ['ghost', this.tiles.sheet, ghosts],
       ['photos', this.tiles.sheet, cells],
       layer('shade', this.shade, screen),
       // Floor sheen and reflections live above the vignette so the stage floor
@@ -181,8 +347,24 @@ export class Stage {
       layer('gloss', this.gloss, screen, clamp(open * (0.74 + (reduced ? 0 : 0.1 * Math.sin(travel * 0.9) + pulse * 0.22)))),
       ['mirror', this.tiles.reflect, mirrors],
       layer('rings', this.rings, screen, clamp(open * glow)),
-      ['dust', this.glint, lights],
     ]
+    if (film && !reduced && seq.shock > 0) {
+      const r = 0.05 + 0.7 * seq.shock
+      const ringAlpha = clamp(0.8 * (1 - seq.shock))
+      layers.push([
+        'shock',
+        this.shockTex,
+        [
+          {
+            points: quad(a / 2 - r, 0.75 - r * 0.34, r * 2, r * 0.68),
+            alpha: ringAlpha,
+            bottom: ringAlpha,
+            brightness: 1,
+          },
+        ],
+      ])
+    }
+    layers.push(['dust', this.glint, lights])
     if (photo.cut && open > 0.01) {
       const span = 0.157
       const squash = 0.58
@@ -197,11 +379,45 @@ export class Stage {
         [{ points: reflected, rect: [0, start, 1, end - start], alpha: 0, bottom: 1.15 * open * fade }],
       ])
     }
+    if (suckItems.length) layers.push(['suck', this.tiles.sheet, suckItems])
     if (open < 1) {
       layers.push(layer('backfill', this.blurred, screen, 0.22 * (1 - open)))
       layers.push(layer('start', this.original, quad(x - w / 2, top, w, height), 1 - open ** 0.48))
     }
-    layers.push(layer('hero', photo.image, art, (photo.cut ? 1 : open) * fade))
+    const heroAlpha = (photo.cut ? 1 : open) * fade
+    const heroGain = film && !reduced && t < BEATS.burst ? 1 + 0.18 * seq.suck : 1
+    layers.push(['hero', photo.image, [{ points: art, alpha: heroAlpha, bottom: heroAlpha, brightness: heroGain }]])
+    if (!reduced) {
+      const dimAlpha = film && t >= BEATS.charge && t < BEATS.burst ? 0.62 * seq.charge : 0
+      if (dimAlpha > 0) layers.push(layer('dim', this.dimTex, screen, clamp(dimAlpha)))
+      if (seq.flash > 0) layers.push(layer('flash', this.flashTex, screen, clamp(seq.flash)))
+      if (seq.exposure > 0) layers.push(layer('exposure', this.flashTex, screen, clamp(0.22 * seq.exposure)))
+      if (seq.punch > 0.0005 || seq.shake > 0.0005) {
+        // Camera punch + shake: one similarity transform for every scene layer
+        // (the full-screen flash/dim/exposure washes stay anchored to the lens).
+        const focus = 0.44 - 0.012 * clamp((1.28 - a) / 0.8)
+        const sc = 1 + 0.04 * seq.punch
+        const frame = Math.floor(t * 30)
+        const r1 = Math.abs(Math.sin(frame * 12.9898 + 4.1) * 43758.5453) % 1
+        const r2 = Math.abs(Math.sin(frame * 78.233 + 1.7) * 43758.5453) % 1
+        const sx = (r1 - 0.5) * 0.012 * seq.shake
+        const sy = (r2 - 0.5) * 0.012 * seq.shake
+        const cx = a / 2,
+          cy = focus
+        for (let li = 0; li < layers.length; li++) {
+          const [name, img, items] = layers[li]
+          if (name === 'flash' || name === 'dim' || name === 'exposure') continue
+          layers[li] = [
+            name,
+            img,
+            items.map((item) => ({
+              ...item,
+              points: item.points.map(([px, py, pz]) => [cx + (px - cx) * sc + sx, cy + (py - cy) * sc + sy, pz]),
+            })),
+          ]
+        }
+      }
+    }
     this.renderer.render(layers)
   }
   hit(x, y) {
