@@ -14,6 +14,13 @@ function playerTemplate() {
         for (const file of [
           'viewer.js',
           'viewer.html',
+          'glass-ui.js',
+          'glass-ui.css',
+          'vendor/qyin-glass/core.js',
+          'vendor/qyin-glass/surface.js',
+          'vendor/qyin-glass/button.js',
+          'vendor/qyin-glass/tabs.js',
+          'vendor/qyin-glass/glass.css',
           'stage.mjs',
           'animation.mjs',
           'cues.mjs',
@@ -51,6 +58,8 @@ function offlineViewer() {
         'Opening & landing SFX | src/sfx (original procedural synthesis)',
         read('src/sfx/CREDITS.md'),
         read('src/music/CREDITS.md'),
+        'Qyin Liquid Glass 3.0.0 | https://github.com/Qyin24/qyin-liquid-glass/tree/v3.0.0',
+        read('src/vendor/qyin-glass/LICENSE-MIT'),
       ]
       this.emitFile({ type: 'asset', fileName: 'THIRD-PARTY-NOTICES.txt', source: notices.join('\n\n') })
       const core = files.filter((name) => !/onnx|ort-|matte|encoder|mediabunny|\.wasm/.test(name))

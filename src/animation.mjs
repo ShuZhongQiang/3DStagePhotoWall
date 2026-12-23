@@ -170,7 +170,7 @@ function project(u, v, out, offset) {
 
 // Each row follows its own cylindrical orbit. Project all four corners of each
 // tangent plane so distant photos and their reflections share a vanishing point.
-export function wall(a, count, seq, options, drag = 0, zoom = 1, cache = null) {
+export function wall(a, count, seq, options, drag = 0, zoom = 1, cache = null, shapes = null) {
   const { gather, layers, travel, pulse, calm } = seq
   const items = cache ? cache.cells : []
   if (cache) items.length = 0
@@ -180,6 +180,8 @@ export function wall(a, count, seq, options, drag = 0, zoom = 1, cache = null) {
   const flying = opening && seq.t < BEATS.landEnd
   const gatherNow = flying ? 1 : gather
   const rows = options.rows
+  const gallery = options.look === 'gallery'
+  const front = options.heroMode === 'front'
   const narrow = clamp((1.28 - a) / 0.8)
   const cellHeight = (0.417 - 0.058 * narrow) / rows
   const halfHeight = cellHeight * 0.527
@@ -188,7 +190,7 @@ export function wall(a, count, seq, options, drag = 0, zoom = 1, cache = null) {
   const step = tau / columns
   const halfWidth = radius * Math.tan(step * 0.5) * 1.04
   const roll =
-    (0.067 + 0.035 * Math.sin(travel * 0.4) - 0.145 * layers) * (1 - narrow * 0.38) * options.tilt
+    (0.067 + 0.035 * Math.sin(travel * 0.4) - 0.145 * layers) * (1 - narrow * 0.38) * options.tilt * (flying ? 1 : 0.64)
   const cr = Math.cos(roll),
     sr = Math.sin(roll)
   const focus = 0.44 - 0.012 * narrow
@@ -211,8 +213,15 @@ export function wall(a, count, seq, options, drag = 0, zoom = 1, cache = null) {
     const shift = h * cellHeight * (1 + (0.31 + 0.17 * narrow) * layers)
     for (let i = 0; i < columns; i++) {
       const key = row * columns + i
-      const angle = i * step + spin
+      // The gallery staggers alternate rows by half a cell so the wall reads
+      // as hung prints rather than a tiled contact sheet.
+      const angle = i * step + spin + (gallery && row % 2 ? step * 0.5 : 0)
       if (Math.cos(angle) < 0.04) continue
+      // Replace slots only behind the camera, so long albums also get a turn.
+      const turn = Math.floor((angle + Math.PI) / tau)
+      const slot = i - turn * columns + row * Math.ceil(count / rows)
+      const index = ((slot % count) + count) % count
+      const shape = shapes ? shapes[index] : null
       const r1 = noise(key * 6.3),
         r2 = noise(key * 5.3 + 1),
         r3 = noise(key * 4)
@@ -234,8 +243,11 @@ export function wall(a, count, seq, options, drag = 0, zoom = 1, cache = null) {
       p.y = y
       p.z = z
       p.scale = scale
-      p.halfWidth = halfWidth
-      p.halfHeight = halfHeight
+      // Gallery prints keep their own proportions and three size tiers, which
+      // is what gives the wall a rhythm instead of one repeated square.
+      const tier = gallery ? [1, 0.86, 0.72][Math.floor(r1 * 2.999)] : 1
+      p.halfWidth = halfWidth * (shape ? shape[0] : 1) * tier
+      p.halfHeight = halfHeight * (shape ? shape[1] : 1) * tier
       p.sinT = Math.sin(tilt)
       p.cosT = Math.cos(tilt)
       p.sinP = Math.sin(phi)
@@ -243,7 +255,7 @@ export function wall(a, count, seq, options, drag = 0, zoom = 1, cache = null) {
       p.magnification = magnification
       p.cr = cr
       p.sr = sr
-      p.focus = focus
+      p.focus = focus + 0.022
       p.radius = radius
       project(-1, -1, corners, 0)
       project(1, -1, corners, 3)
@@ -313,16 +325,15 @@ export function wall(a, count, seq, options, drag = 0, zoom = 1, cache = null) {
         ]
       }
       const center = 1 - smooth(Math.abs(x), 0.055, 0.3)
+      // Prints stay opaque so the photos keep their contrast; only the area
+      // right behind the portrait is dimmed, and only as much as the hero
+      // placement needs to separate from the wall.
       const alpha = clamp(
         smooth(seq.open, 0.015, 0.62) *
-          (0.75 + 0.19 * noise(key * 31) + pulse * 0.08) *
-          (1 - center * 0.55) *
+          (0.94 + 0.06 * noise(key * 31) + pulse * 0.06) *
+          (1 - center * (front ? 0.42 : gallery ? 0.28 : 0.16)) *
           flightAlpha,
       )
-      // Replace slots only behind the camera, so long albums also get a turn.
-      const turn = Math.floor((angle + Math.PI) / tau)
-      const slot = i - turn * columns + row * Math.ceil(count / rows)
-      const index = ((slot % count) + count) % count
       // Floor reflection: mirrored across the card's foot, compressed in depth
       // and only present while the card stands on the floor. It fades as the
       // card lifts off, so the reflection never travels with a flying photo.
@@ -396,16 +407,34 @@ export function wall(a, count, seq, options, drag = 0, zoom = 1, cache = null) {
   return items.sort(byDepth)
 }
 
+// The pedestal sits lower in the composition, but its front edge remains
+// above the controls on narrow phones and short landscape screens.
+export function galleryLayout(a) {
+  const narrow=clamp((1.18-a)/0.72)
+  const wide=clamp((a-1.65)/0.8)
+  const foot=0.812-0.016*narrow-0.025*wide
+  const radius=Math.min(0.315,a*0.43)
+  const depth=radius*0.132
+  const thickness=0.012+radius*0.014
+  return { foot,radius,depth,thickness }
+}
+
 export function heroSize(a, photo, seq, options) {
   const { open, travel, calm } = seq
   const { ratio, pad } = photo
   const [cx, base, sw, sh] = photo.bounds || [ratio / 2, 1, ratio, 1]
-  const size = photo.cut ? 0.512 : 0.375
-  const goal = Math.min((size * options.scale) / sh, (a * (photo.cut ? 0.72 : 0.6)) / sw)
+  // Foreground placement drops the floor: the portrait fills the frame and its
+  // lower edge runs off the bottom of the screen, so half-body photos (which
+  // have no feet to stand on) work as well as full-length cut-outs.
+  const front = options.heroMode === 'front'
+  const size = front ? (photo.cut ? 0.86 : 0.78) : photo.cut ? 0.512 : 0.405
+  const room = front ? (photo.cut ? 0.9 : 0.82) : photo.cut ? 0.72 : 0.6
+  const goal = Math.min((size * options.scale) / sh, (a * room) / sw)
   const initial = Math.min(0.735, a / ratio)
   const bob = calm ? 0.014 * Math.sin(0.7 * travel) : 0
   const rawHeight = mix(initial, goal, open)
-  const rawTop = mix(0.5 - initial * 0.5, (photo.cut ? 0.754 : 0.485 + goal / 2) - goal * base, open)
+  const anchor = front ? 1.03 : galleryLayout(a).foot - (photo.cut ? 0 : 0.005)
+  const rawTop = mix(0.5 - initial * 0.5, anchor - goal * base, open)
   // The portrait emerges from the same focal point as the photo explosion.
   // A restrained overshoot lands precisely on the existing hero geometry.
   let height = rawHeight

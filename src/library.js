@@ -1,7 +1,7 @@
 import cut from '../img/one.png'
 import { clamp } from './animation.mjs'
 import { surface } from './light.mjs'
-import { defaults } from './options.mjs'
+import { defaults, LOOKS, HERO_MODES } from './options.mjs'
 import { palettes } from './palettes.mjs'
 import { GOODBYE } from './cues.mjs'
 export { defaults }
@@ -78,6 +78,8 @@ export function loadProject(p) {
   }
   options.rows = Math.round(options.rows)
   if (palettes.some((item) => item.id === p.options?.theme)) options.theme = p.options.theme
+  if (LOOKS.includes(p.options?.look)) options.look = p.options.look
+  if (HERO_MODES.includes(p.options?.heroMode)) options.heroMode = p.options.heroMode
   if ([15, 30].includes(p.options?.duration)) options.duration = p.options.duration
   let music = null
   if (

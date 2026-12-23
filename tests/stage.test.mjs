@@ -1,8 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { wall, sequence, heroSize, inside, marqueeMotion } from '../src/animation.mjs'
+import { wall, sequence, heroSize, inside, marqueeMotion, galleryLayout } from '../src/animation.mjs'
 import { BEATS, SFX, marqueeIndices, GOODBYE, bgmTiming, sfxCueGain } from '../src/cues.mjs'
-import { defaults as options } from '../src/options.mjs'
+import { defaults as options, LOOKS, HERO_MODES } from '../src/options.mjs'
 import { embedAlbum } from '../src/portable.mjs'
 
 test('The first verse starts at the explosion for both durations and seeks stay in sync', () => {
@@ -78,8 +78,13 @@ test('Keep opaque subject inside the frame and feet on the platform', () => {
     const frame = heroSize(aspect, photo, sequence(5, 'film', options), options)
     const center = frame.x + (0.83 - 0.7) * frame.height
     assert.ok(Math.abs(center - aspect / 2) < 1e-8)
-    assert.ok(Math.abs(frame.foot - 0.754) < 1e-8)
+    assert.ok(Math.abs(frame.foot - galleryLayout(aspect).foot) < 1e-8)
+    assert.ok(frame.foot > 0.78)
+    const layout=galleryLayout(aspect)
+    assert.ok(layout.foot+layout.depth+layout.thickness < 0.89)
     assert.ok(center - 0.325 * frame.height > 0)
+    const uncut=heroSize(aspect,{cut:false,ratio:1,pad:0.08},sequence(5,'film',options),options)
+    assert.ok(Math.abs(uncut.foot-(layout.foot-0.005))<1e-8)
   }
 })
 test('Hit testing uses the projected trapezoid', () => {
@@ -185,5 +190,46 @@ test('Cold open accelerates, alternates entry direction, hides hero and syncs bl
     assert.equal(s(BEATS.heroEnd).heroReveal,1)
     assert.equal(s(6).wave,0)
     assert.equal(sequence(0,'film',o,true).heroReveal,1)
+  }
+})
+
+test('Stage look and hero placement are closed sets with a darkroom default', () => {
+  assert.deepEqual(LOOKS, ['darkroom', 'gallery'])
+  assert.deepEqual(HERO_MODES, ['stage', 'front'])
+  assert.equal(options.look, 'darkroom')
+  assert.equal(options.heroMode, 'stage')
+})
+
+test('Foreground placement anchors the portrait to the bottom edge for half-body photos', () => {
+  const front = { ...options, heroMode: 'front' }
+  for (const aspect of [390 / 844, 9 / 16, 1, 16 / 9]) {
+    for (const photo of [
+      { cut: true, ratio: 1.4, pad: 0.08, bounds: [0.83, 0.89, 0.65, 0.84] },
+      { cut: false, ratio: 0.75, pad: 0.08 },
+    ]) {
+      const frame = heroSize(aspect, photo, sequence(5, 'film', front), front)
+      // The lower edge runs off the screen, so no feet or floor are required.
+      assert.ok(Math.abs(frame.foot - 1.03) < 1e-8)
+      assert.ok(frame.top > 0 && frame.top < 0.9)
+      assert.ok(frame.height > 0.3 && frame.w > 0)
+      // The same photo on the stage still stands on the turntable.
+      const staged = heroSize(aspect, photo, sequence(5, 'film', options), options)
+      assert.ok(staged.foot < 0.9)
+    }
+  }
+})
+
+test('Mixed card shapes keep their own proportions and stay finite', () => {
+  const shapes = Array.from({ length: 16 }, (_, i) =>
+    i % 3 === 0 ? [1, 0.7] : i % 3 === 1 ? [0.7, 1] : [1, 1],
+  )
+  for (const look of LOOKS) {
+    const o = { ...options, look }
+    const cells = wall(16 / 9, 16, sequence(3, 'album', o), o, 0, 1, null, shapes)
+    assert.ok(cells.length >= 6)
+    for (const cell of cells) {
+      assert.ok(cell.alpha > 0.5, 'prints stay opaque enough to keep their contrast')
+      for (const p of cell.points) assert.ok(p.every(Number.isFinite) && p[2] > 0)
+    }
   }
 })

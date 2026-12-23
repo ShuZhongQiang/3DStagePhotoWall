@@ -13,14 +13,17 @@ import {
   solid,
   burstDust,
   singularity,
+  galleryBackdrop, galleryShade, galleryFloor, galleryPlatform, contactShadow, blackBoxFloor,
 } from './light.mjs'
-import { sequence, heroSize, clamp, wall, inside, createWallCache, marqueeMotion } from './animation.mjs'
+import { sequence, heroSize, clamp, wall, inside, createWallCache, marqueeMotion, galleryLayout } from './animation.mjs'
 import { BEATS, SNAP_CUES, marqueeIndices } from './cues.mjs'
 import { paletteById } from './palettes.mjs'
 
 const random = seedRandom(8760)
 const sparks = Array.from({ length: 164 }, () => [random(), random(), random(), random()])
-const layer = (name, img, points, alpha = 1, bottom = alpha) => [name, img, [{ points, alpha, bottom }]]
+// Invisible transition layers don't need a texture upload or full-screen draw.
+const layer = (name, img, points, alpha = 1, bottom = alpha) =>
+  [name, img, alpha > 0.00001 || bottom > 0.00001 ? [{ points, alpha, bottom }] : []]
 const smooth = (t, a, b) => {
   const k = clamp((t - a) / (b - a))
   return k * k * (3 - 2 * k)
@@ -40,7 +43,16 @@ export class Stage {
     this.ghostCache2 = createWallCache()
     this.flashTex = solid('#fff4e4')
     this.dimTex = solid('#050302')
+    this.look = 'darkroom'
     this.setTheme('darkroom')
+  }
+  // Switch the settled scene between the warm photo ring and the quiet gallery.
+  // Only the print materials change; the opening keeps its own palette.
+  setLook(look) {
+    const next = look === 'gallery' ? 'gallery' : 'darkroom'
+    if (this.look === next) return
+    this.look = next
+    if (this.images) this.buildPrints()
   }
   resetMotion() {
     this.drag = 0
@@ -63,16 +75,22 @@ export class Stage {
     this.gloss = floorGloss(this.a, this.height, this.palette)
     this.rings = platform(this.a, this.height, this.palette)
     this.shade = vignette(this.a, this.palette)
+    this.gallerySky = galleryBackdrop(this.a, this.height, this.palette)
+    this.galleryShade = galleryShade(this.a, this.palette)
+    this.galleryFloor = galleryFloor(this.a, this.height, this.palette)
+    this.plinth = galleryPlatform(this.a, this.height, this.palette)
+    this.blackFloor = blackBoxFloor(this.a, this.height, this.palette)
+    this.contact = contactShadow()
     this.dustTex = burstDust(this.palette)
     this.coreTex = singularity(this.palette)
   }
   buildPrints() {
     if (!this.images || !this.original) return
-    this.tiles = tiles(this.images, this.palette)
+    this.tiles = tiles(this.images, this.palette, this.look)
     // Soft, dimmed sheet for floor reflections only; cards stay crisp.
     this.tiles.reflect = soften(this.tiles.sheet, 3, 0.7, 0.84, 0.5)
     this.blurred = softFill(this.original, this.palette)
-    this.photo = { ...picture(this.cutout || this.original, this.hasCut, this.palette), cut: this.hasCut }
+    this.photo = { ...picture(this.cutout || this.original, this.hasCut, this.palette, this.look), cut: this.hasCut }
     if (this.photo.cut) this.photo.reflect = soften(this.photo.image, 4, 0.76, 0.86, 0.5)
     this.frameIndex = undefined
   }
@@ -84,12 +102,12 @@ export class Stage {
     this.hasCut = !!cutout
     this.original = original
     if (fresh) {
-      this.tiles = tiles(images, this.palette)
+      this.tiles = tiles(images, this.palette, this.look)
       this.tiles.reflect = soften(this.tiles.sheet, 3, 0.7, 0.84, 0.5)
     }
     this.frameIndex = undefined
     this.blurred = softFill(this.original, this.palette)
-    this.photo = { ...picture(cutout || this.original, this.hasCut, this.palette), cut: this.hasCut }
+    this.photo = { ...picture(cutout || this.original, this.hasCut, this.palette, this.look), cut: this.hasCut }
     if (this.photo.cut) this.photo.reflect = soften(this.photo.image, 4, 0.76, 0.86, 0.5)
   }
   resize(w, h) {
@@ -145,6 +163,11 @@ export class Stage {
   }
   render(time, mode, options, reduced = false) {
     const { a, screen } = this
+    // Keep the print materials in step with the saved option, including for
+    // offline players and exports that build a stage from a stored project.
+    if (options.look && options.look !== this.look) this.setLook(options.look)
+    const gallery = this.look === 'gallery'
+    const front = options.heroMode === 'front'
     const seq = sequence(time, mode, options, reduced)
     if (seq.marquee) return this.renderMarquee(seq, a)
     let photo = this.photo
@@ -154,19 +177,22 @@ export class Stage {
     if (index !== this.main) {
       if (this.frameIndex !== index) {
         this.frameIndex = index
-        this.framePhoto = picture(this.images[index], false, this.palette)
+        this.framePhoto = picture(this.images[index], false, this.palette, this.look)
       }
       photo = this.framePhoto
     }
     const fade = frameCycle ? clamp(Math.min(time % 18, 18 - (time % 18)) * 1.45) : 1
-    const cells = wall(a, this.images.length, seq, options, this.drag, this.zoom, this.wallCache)
+    const shapes = this.tiles.shapes
+    const cells = wall(a, this.images.length, seq, options, this.drag, this.zoom, this.wallCache, shapes)
     this.visible = cells
     const mirrors = []
+    // Both stages use matte surfaces; only a soft hint of the prints is visible.
+    const mirrorGain = gallery ? 0.18 : 0.22
     for (const cell of cells) {
       cell.rect = this.tiles.rects[cell.index]
       // The floor reflection belongs to the stage: same projected foot, but
       // drawn from the blurred sheet as its own layer below the vignette.
-      if (cell.mirror) mirrors.push({ rect: cell.rect, points: cell.mirror, alpha: 0, bottom: cell.floor })
+      if (cell.mirror) mirrors.push({ rect: cell.rect, points: cell.mirror, alpha: 0, bottom: cell.floor * mirrorGain })
     }
     // Two previous 30 fps samples become fading trails behind the burst cards.
     const ghosts = []
@@ -181,6 +207,7 @@ export class Stage {
           this.drag,
           this.zoom,
           this.ghostCache1,
+          shapes,
         )
         const prev2 = wall(
           a,
@@ -190,6 +217,7 @@ export class Stage {
           this.drag,
           this.zoom,
           this.ghostCache2,
+          shapes,
         )
         const byKey1 = new Map(prev1.map((cell) => [cell.key, cell]))
         const byKey2 = new Map(prev2.map((cell) => [cell.key, cell]))
@@ -216,6 +244,11 @@ export class Stage {
       }
     }
     const lights = []
+    const opening = film && !reduced
+    const cinema = opening ? 1 - smooth(t, BEATS.burst + 0.14, BEATS.landEnd) : 0
+    const settled = 1 - cinema
+    const effectLight = opening && t >= BEATS.burst ? cinema : 0
+    // Ambient glints belong to the cinematic entrance only, not the gallery.
     // Reduced motion keeps the light points but stops them from drifting and
     // flickering; the waves and pulse are dropped entirely.
     const still = reduced ? 0 : travel
@@ -223,21 +256,21 @@ export class Stage {
     const rw = Math.min(0.355, a * 0.48)
     const dot = (x, y, rx, ry, b) =>
       lights.push({ points: quad(x - rx, y - ry, rx * 2, ry * 2), alpha: clamp(b * glow * open) })
-    for (let i = 0; i < (calm ? 45 : sparks.length); i++) {
+    for (let i = 0; effectLight > 0.003 && i < sparks.length; i++) {
       const [x, y, s, v] = sparks[i]
       const phase = v * 28 + still * 0.8
       const r = 0.002 + 0.012 * s ** 3
       const px = x * a + Math.cos(phase * 0.5) * 0.018
       const py = 1 - ((y + still * (0.009 + v * 0.012)) % 1)
-      dot(px, py, r, r, (0.5 + 0.42 * Math.sin(phase * 2.4)) * (0.26 + 0.71 * s))
+      dot(px, py, r, r, effectLight * (0.5 + 0.42 * Math.sin(phase * 2.4)) * (0.26 + 0.71 * s))
     }
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; effectLight > 0.003 && i < 5; i++) {
       const r = rw * [1, 0.77, 1.13, 0.51, 0.98][i],
         t2 = still * (0.68 + i * 0.28) + 3 * i
       const x = a * 0.5 + r * Math.cos(t2),
-        y = 0.75 + 0.155 * r * Math.sin(t2)
-      dot(x, y, 0.044, 0.044, 0.85)
-      dot(x, y, 0.095, 0.004, 1)
+        y = galleryLayout(a).foot + 0.155 * r * Math.sin(t2)
+      dot(x, y, 0.044, 0.044, 0.85 * effectLight)
+      dot(x, y, 0.095, 0.004, effectLight)
     }
     // Slow glints crawling across the polished floor; each snap adds a small
     // landing shimmer along the bottom edge.
@@ -245,19 +278,19 @@ export class Stage {
       film && !reduced && t >= BEATS.landStart && t < BEATS.landEnd + 0.15
         ? SNAP_CUES.reduce((sum, at) => sum + Math.exp(-(((t - at) / 0.055) ** 2)), 0)
         : 0
-    for (let i = 0; i < 9; i++) {
+    for (let i = 0; effectLight > 0.003 && i < 9; i++) {
       const [sx, sy, sz, sv] = sparks[120 + i]
       const gx = ((sx + still * (0.012 + sz * 0.022)) % 1.08) * a
       const gy = 0.79 + sy * 0.16
       const flick = reduced ? 0.55 : Math.max(0, Math.sin(travel * (0.55 + sv * 0.6) + i * 2.1)) ** 3
-      dot(gx, gy, 0.008 + sz * 0.02, 0.0012 + sv * 0.0012, 0.24 * flick + 0.5 * landPulse)
+      dot(gx, gy, 0.008 + sz * 0.02, 0.0012 + sv * 0.0012, effectLight * (0.24 * flick + 0.5 * landPulse))
     }
     if (seq.film && !reduced) {
       // Two waves of light leave the stage and follow the spreading cards;
       // the second wash is held back a little so the beats are not identical.
       for (const [beat, gain] of [
         [BEATS.burst, 1],
-        [BEATS.accent2, 0.8],
+        [BEATS.accent2, 0.35],
       ]) {
         const phase = (seq.t - beat) / 1.32
         if (phase < 0 || phase > 1) continue
@@ -290,12 +323,16 @@ export class Stage {
       }
     }
     const hero = heroSize(a, photo, seq, options)
-    const opening = film && !reduced
     const focus = 0.44 - 0.012 * clamp((1.28 - a) / 0.8)
     const reveal = opening ? seq.heroReveal : 1
     const { top, height, x, w, bleed: p, foot } = hero
     const art = quad(x - w / 2 - p, top - p, w + 2 * p, height + 2 * p)
-    this.heroBounds = reveal > 0.1 ? quad(x - Math.min(w * 0.5, height * 0.31), top, Math.min(w, height * 0.62), height) : null
+    this.heroBounds =
+      reveal > 0.1
+        ? front
+          ? quad(x - w / 2, top, w, height)
+          : quad(x - Math.min(w * 0.5, height * 0.31), top, Math.min(w, height * 0.62), height)
+        : null
     // Spiral inhale: every non-hero print starts on an outer golden-angle ring
     // and races inward, ending tiny and faded just before the charge.
     const suckItems = []
@@ -329,17 +366,30 @@ export class Stage {
         k++
       }
     }
-    const layers = [
-      layer('night', this.sky, screen),
-      ['ghost', this.tiles.sheet, ghosts],
-      ['photos', this.tiles.sheet, cells],
-      layer('shade', this.shade, screen),
-      // Floor sheen and reflections live above the vignette so the stage floor
-      // stays lit, while the card bottoms still sink into the shadow.
-      layer('gloss', this.gloss, screen, clamp(open * (0.74 + (reduced ? 0 : 0.1 * Math.sin(travel * 0.9) + pulse * 0.22)))),
-      ['mirror', this.tiles.reflect, mirrors],
-      layer('rings', this.rings, screen, clamp(open * glow)),
-    ]
+    // Gallery keeps its original exhibition architecture. Darkroom uses a seamless
+    // theatre floor throughout the reveal, with no circular stage or ring.
+    const layers = gallery
+      ? [
+          layer('gallery-backdrop', this.gallerySky, screen),
+          layer('night', this.sky, screen, cinema),
+          ['ghost', this.tiles.sheet, ghosts],
+          ['photos', this.tiles.sheet, cells],
+          layer('shade', this.shade, screen, cinema),
+          layer('gallery-shade', this.galleryShade, screen, settled),
+          layer('gloss', this.gloss, screen, clamp(open * cinema * (0.74 + pulse * 0.22))),
+          layer('gallery-floor', this.galleryFloor, screen, clamp(open * settled * (0.45 + 0.35 * options.glow))),
+          ['mirror', this.tiles.reflect, mirrors],
+          layer('rings', this.rings, screen, clamp(open * glow * effectLight)),
+          ...(front ? [] : [layer('plinth', this.plinth, screen, clamp(open * settled))]),
+        ]
+      : [
+          layer('night', this.sky, screen),
+          ['ghost', this.tiles.sheet, ghosts],
+          ['photos', this.tiles.sheet, cells],
+          layer('shade', this.shade, screen, clamp(open)),
+          layer('black-floor', this.blackFloor, screen, clamp(open * (0.42 + 0.58 * settled))),
+          ['mirror', this.tiles.reflect, mirrors],
+        ]
     if (opening && t >= BEATS.suck && t < BEATS.burst) {
       const radius = (0.19 - 0.105 * seq.suck - 0.022 * seq.charge) * Math.min(1,a*1.7)
       const alpha = smooth(t, BEATS.suck, BEATS.suck+0.12)
@@ -377,9 +427,10 @@ export class Stage {
       layers.push(['blast-dust',this.dustTex,burstCloud],['blast-sparks',this.glint,burstSparks])
     }
     layers.push(['dust', this.glint, lights])
-    if (photo.cut && open > 0.01 && reveal > 0.01) {
-      const span = 0.157
-      const squash = 0.58
+    if (!front && photo.cut && open > 0.01 && reveal > 0.01) {
+      // The stable stone/satin surface only gives a tiny, diffuse shoe bounce.
+      const span = 0.066
+      const squash = 0.28
       const srcHeight = height + 2 * p
       const end = (foot - top + p) / srcHeight
       const start = Math.max(0, end - span / (0.82 * srcHeight))
@@ -388,7 +439,7 @@ export class Stage {
       layers.push([
         'reflection',
         photo.reflect || photo.image,
-        [{ points: reflected, rect: [0, start, 1, end - start], alpha: 0, bottom: 1.15 * open * fade * reveal }],
+        [{ points: reflected, rect: [0, start, 1, end - start], alpha: 0, bottom: 0.11 * open * fade * reveal * settled }],
       ])
     }
     if (suckItems.length) layers.push(['suck', this.tiles.sheet, suckItems])
@@ -396,8 +447,33 @@ export class Stage {
       layers.push(layer('backfill', this.blurred, screen, 0.22 * (1 - open) * reveal))
       layers.push(layer('start', this.original, quad(x - w / 2, top, w, height), (1 - open ** 0.48) * reveal))
     }
+    const landing = opening ? smooth(t,BEATS.heroEnd-0.14,BEATS.landEnd-0.15) : 1
+    const shadowOpacity=clamp(open*settled*fade*reveal*landing)
+    if(!front && shadowOpacity>0.003) {
+      const layout=galleryLayout(a)
+      const [center, , subjectWidth]=photo.bounds||[photo.ratio/2,1,photo.ratio]
+      const sx=x+(center-photo.ratio/2)*height
+      const groundY=layout.foot
+      const rx=Math.min(layout.radius*0.77,Math.max(0.035,subjectWidth*height*0.46))
+      const shadows=[{points:quad(sx-rx,groundY-0.017,rx*2,0.043),alpha:shadowOpacity*0.37}]
+      for(const footPoint of photo.contacts||[]) {
+        const px=x+(footPoint.x-photo.ratio/2)*height
+        const py=Math.min(layout.foot,top+footPoint.y*height)+0.003
+        const r=clamp(footPoint.w*height*0.65,0.013,0.048)
+        shadows.push({points:quad(px-r,py-0.005,r*2,0.014),alpha:shadowOpacity*0.76})
+      }
+      layers.push(['contact-shadow',this.contact,shadows])
+    }
     const heroAlpha = (photo.cut ? 1 : open) * fade * reveal
     const heroGain = 1 + (opening ? 0.15 * seq.exposure * reveal : 0)
+    // A foreground portrait has no floor to separate it from the wall, so a
+    // soft dark veil behind it carries the depth instead.
+    if (front && heroAlpha > 0.001)
+      layers.push([
+        'hero-veil',
+        this.contact,
+        [{ points: quad(x - w * 0.62, top - height * 0.06, w * 1.24, height * 1.16), alpha: 0.45 * heroAlpha * settled }],
+      ])
     if (heroAlpha > 0.001) layers.push(['hero', photo.image, [{ points: art, alpha: heroAlpha, bottom: heroAlpha, brightness: heroGain }]])
     if (burstCloud.length) layers.push(['foreground-dust', this.dustTex, burstCloud.filter((_,i)=>i%4===0).map(c=>({...c,alpha:c.alpha*0.42}))])
     if (!reduced) {

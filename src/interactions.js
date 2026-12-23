@@ -181,21 +181,37 @@ export function interactions(app) {
     if (next === 'frame') say('摆台播放中，轻触画面可唤出控制栏')
   }
   let switchToken = 0
-  for (const b of $$('[data-mode]'))
+  const modeButtons = $$('nav button[data-mode]')
+  function reflectMode(next) {
+    for (const button of modeButtons)
+      button.setAttribute('aria-pressed', button.dataset.mode === next)
+  }
+  for (const b of modeButtons)
     b.onclick = async () => {
       const next = b.dataset.mode
-      if (app.mode === next) return schedule()
+      if (app.pendingMode === next) return schedule()
       const token = ++switchToken
       const curtain = $('#curtain')
+      // In-flight requests are navigation intent, not the rendered mode.
+      // Qyin reads aria-pressed synchronously after dispatching this click.
+      // A second click back to the currently visible mode cancels the fade.
+      if (app.mode === next) {
+        app.pendingMode = undefined
+        reflectMode(next)
+        curtain?.classList.remove('on')
+        return schedule()
+      }
+      app.pendingMode = next
+      reflectMode(next)
       if (app.reduced || !curtain) {
+        app.pendingMode = undefined
         applyMode(next)
         return schedule()
       }
-      // Cross-fade through the stage colour: old frame dims out, state
-      // switches underneath, then the new frame fades back in.
       curtain.classList.add('on')
       await new Promise((resolve) => setTimeout(resolve, 230))
       if (token !== switchToken) return
+      app.pendingMode = undefined
       applyMode(next)
       requestAnimationFrame(() =>
         requestAnimationFrame(() => {
@@ -215,6 +231,8 @@ export function interactions(app) {
   })
   panel.addEventListener('close', schedule)
   addEventListener('keydown', (e) => {
+    // A segmented navigation key already handled by Qyin must not also seek the stage.
+    if (e.defaultPrevented) return
     if (quiet() && e.key !== 'Escape') reveal()
     if (viewer.open) {
       if (['ArrowRight', 'ArrowLeft'].includes(e.key)) display(shown + (e.key === 'ArrowRight' ? 1 : -1))

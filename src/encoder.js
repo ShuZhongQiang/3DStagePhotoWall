@@ -109,8 +109,14 @@ export async function encode(app, width, height, audio, signal, progress) {
     const { images, project, stage } = app
     const { options: o, main } = project
     const quality = Math.min(width, height) >= 1080 ? 10000000 : 5200000
+    // Scenery is rebuilt on resize, so the palette has to be in place first;
+    // the print materials are shared with the live stage.
+    view.setTheme(o.theme)
+    view.look = stage.look
     view.images = images
     view.main = main
+    view.cutout = stage.cutout
+    view.hasCut = stage.hasCut
     view.original = stage.original
     view.blurred = stage.blurred
     view.tiles = stage.tiles

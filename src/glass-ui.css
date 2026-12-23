@@ -1,0 +1,129 @@
+/* Local material mapping for the Qyin 3.0 runtime. The vendor source is
+   unchanged; original geometry, buttons, timeline and dialog remain native. */
+:root.liquid-glass {
+  --lg-tint: rgba(23, 23, 27, .30);
+  --lg-panel: rgba(25, 26, 31, .76);
+  --lg-edge: rgba(255,255,255,.24);
+  --lg-highlight: rgba(255,255,255,.30);
+  --lg-glint: rgba(255,255,255,.20);
+  --lg-active: rgba(239,244,251,.22);
+  --lg-active-low: rgba(191,207,229,.08);
+  --lg-active-ink: #fbfbfd;
+  --lg-primary: rgba(230,240,255,.08);
+  --lg-primary-ink: #fff;
+  --lg-blur: blur(18px) saturate(145%);
+}
+:root.liquid-glass[data-theme='daylight'] {
+  --lg-tint: rgba(250,250,252,.30);
+  --lg-panel: rgba(249,249,252,.81);
+  --lg-edge: rgba(255,255,255,.76);
+  --lg-highlight: rgba(255,255,255,.90);
+  --lg-glint: rgba(255,255,255,.35);
+  --lg-active: rgba(255,255,255,.72);
+  --lg-active-low: rgba(245,249,255,.18);
+  --lg-active-ink: #171c24;
+  --lg-primary: rgba(250,252,255,.28);
+  --lg-primary-ink: #20242c;
+}
+
+.liquid-glass :is(.glass.qg-host, footer.qg-host, nav.qg-host) {
+  background: var(--lg-tint);
+  border-color: var(--lg-edge);
+  backdrop-filter: var(--lg-blur);
+  -webkit-backdrop-filter: var(--lg-blur);
+  box-shadow: inset 0 1px 0 var(--lg-highlight), 0 7px 25px rgba(0,0,0,.20);
+}
+/* Browser compositor supplies the moving backdrop; Qyin's lens adds light,
+   edge highlights and spring geometry without another expensive blur pass. */
+.liquid-glass .qg-host > .qg-lens:not(.qg-rendered) {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+.liquid-glass .qg-host > :is(.qg-base,.qg-panel):not(.qg-rendered) {
+  background:
+    linear-gradient(155deg, rgba(255,255,255,.13), transparent 39%,
+      rgba(0,0,0,.06) 72%, rgba(255,255,255,.05));
+  box-shadow: inset 0 1px 5px rgba(255,255,255,.09), inset 0 -2px 4px rgba(0,0,0,.12);
+}
+.liquid-glass nav.qg-tabs button,
+.liquid-glass nav.qg-tabs button[aria-pressed='true'],
+.liquid-glass nav.qg-tabs button[aria-pressed='true']:hover {
+  background: transparent;
+  box-shadow: none;
+  color: var(--ui-ink);
+  transform: none;
+}
+.liquid-glass nav.qg-tabs button[aria-pressed='true'] { color: var(--lg-active-ink); font-weight:650 }
+.liquid-glass #panel.qg-surface {
+  background: var(--lg-panel);
+  border-color: var(--lg-edge);
+  backdrop-filter: blur(28px) saturate(135%);
+  -webkit-backdrop-filter: blur(28px) saturate(135%);
+}
+.liquid-glass #panel.qg-surface > .qg-lens {
+  position: absolute; pointer-events: none;
+}
+.liquid-glass nav.qg-surface button[aria-pressed='true'] {
+  background:var(--lg-active); color:var(--lg-active-ink);
+}
+@media(max-width:780px) and (min-height:551px) {
+  .liquid-glass footer.qg-surface .glass {
+    background: transparent; border:0; box-shadow:none;
+    backdrop-filter:none; -webkit-backdrop-filter:none;
+  }
+}
+@media(prefers-reduced-transparency:reduce),(prefers-contrast:more),(forced-colors:active) {
+  .liquid-glass :is(.glass,footer.chrome,nav,#panel) {
+    background:var(--ui-solid,#292a30); backdrop-filter:none;-webkit-backdrop-filter:none;
+  }
+}
+/* The approved Workbench music/play recipe is now shared by every button
+   lens, including the moving segmented-navigation pill. No opaque host
+   painting or second blur competes with the Qyin glass. */
+.liquid-glass button.qg-button:not(:disabled) {
+  background: transparent !important;
+  border-color: transparent;
+  box-shadow: none !important;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  transform: none;
+}
+.liquid-glass :is(button.primary,#play).qg-button:not(:disabled) {
+  color: var(--lg-primary-ink);
+}
+.liquid-glass #body button.primary.qg-button:not(:disabled) {
+  color: var(--ui-ink);
+  border: 1px solid var(--ui-line);
+}
+.liquid-glass :is(button.qg-button > .qg-lens,nav.qg-tabs .qg-pill):not(.qg-rendered) {
+  background:
+    radial-gradient(ellipse at var(--qg-hotx) var(--qg-hoty),
+      rgb(255 255 255 / calc(.35 * var(--qg-heat))), transparent 70%),
+    linear-gradient(var(--qg-angle),
+      rgb(236 250 255 / calc(.27 * var(--qg-shine) * var(--qg-mask))),
+      transparent 52%, rgb(202 229 255 / calc(.19 * var(--qg-shine) * var(--qg-mask)))),
+    rgb(210 225 240 / calc(.16 * var(--qg-mask) * (1 - .9 * var(--qg-clear))));
+  box-shadow: inset 0 1px 2px rgb(255 255 255 / calc(.20 * var(--qg-shine))),
+    0 3px 10px rgb(0 0 0 / calc(.18 * var(--qg-mask)));
+}
+.liquid-glass nav.qg-tabs button { font-weight: 600 }
+.liquid-glass nav.qg-tabs button:not([aria-pressed='true']) { color: var(--ui-muted) }
+.liquid-glass nav.qg-tabs button[aria-pressed='true'] { color:var(--ui-accent); font-weight:600 }
+.liquid-glass nav.qg-tabs .qg-pill:not(.qg-rendered) {
+  /* State distinction is separate from material: a restrained hairline
+     follows the moving lens, rather than a stationary selected fill. */
+  outline: 1px solid var(--lg-edge);
+  outline-offset: -1px;
+}
+.liquid-glass #body button.qg-button:not(:disabled) {
+  border-color:var(--ui-line);
+}
+.liquid-glass #body button.qg-button[aria-pressed='true']:not(:disabled),
+.liquid-glass #loop.qg-button[aria-pressed='true']:not(:disabled) {
+  color:var(--ui-accent); border-color:var(--ui-accent-edge);
+}
+.liquid-glass #body .swatch.qg-button[aria-pressed='true'] .name { color:var(--ui-accent) }
+.liquid-glass #body .thumb { border-color:var(--lg-edge) }
+.liquid-glass #body .thumb[aria-pressed='true'] { outline:2px solid var(--ui-accent) }
+.liquid-glass .format.qg-button::before { flex-shrink:0 }
+.liquid-glass nav.qg-surface button.qg-button[aria-pressed='true'] { font-weight:650; text-decoration:underline; text-underline-offset:4px }

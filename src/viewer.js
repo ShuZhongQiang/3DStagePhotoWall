@@ -1,4 +1,5 @@
 import { Stage } from './stage.mjs'
+import { initLiquidGlass } from './glass-ui.js'
 import { wallImages } from './light.mjs'
 import { paletteById } from './palettes.mjs'
 
@@ -13,6 +14,7 @@ async function start() {
     document.documentElement.style.setProperty(key, value)
   const view = new Stage(canvas)
   view.setTheme(palette.id)
+  view.setLook(options.look)
   async function decode(src) {
     const img = new Image()
     img.src = src
@@ -111,6 +113,7 @@ async function start() {
   document.querySelector('p').remove()
   resize()
   show()
+  initLiquidGlass({ standalone: true })
   tick()
   setInterval(tick, 15000)
   stayOn()

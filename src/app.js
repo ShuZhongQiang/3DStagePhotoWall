@@ -8,6 +8,8 @@ import { editor } from './editor.js'
 import { Sound, musicPanel } from './music.js'
 import { exportPanel } from './export.js'
 
+import { initLiquidGlass } from './glass-ui.js'
+
 initIcons()
 const stage = new Stage($('#screen'))
 const seek = $('#seek')
@@ -60,9 +62,16 @@ function setTheme(id) {
   app.project.options.theme = paletteById(id).id
   syncTheme(id)
 }
+// The stage atmosphere changes the print materials, so it rebuilds them once.
+function setLook(id) {
+  app.project.options.look = id === 'gallery' ? 'gallery' : 'darkroom'
+  stage.setLook(app.project.options.look)
+  dirty = true
+}
 async function updatePhotos(project = app.project) {
   const { photos, main } = project
   syncTheme(project.options.theme)
+  stage.setLook(project.options.look)
   const images = await wallImages(
     photos.map((item) => item.src),
     image,
@@ -102,7 +111,7 @@ function syncControls() {
     project: { options: o },
   } = app
   document.body.dataset.mode = mode
-  for (const b of $$('[data-mode]')) b.setAttribute('aria-pressed', b.dataset.mode === mode)
+  for (const b of $$('nav button[data-mode]')) b.setAttribute('aria-pressed', b.dataset.mode === (app.pendingMode ?? mode))
   const film = mode === 'film'
   $('#loop').hidden = seek.parentNode.hidden = !film
   $('#loop').setAttribute('aria-pressed', o.loop)
@@ -266,6 +275,7 @@ async function boot() {
     save,
     resize,
     setTheme,
+    setLook,
     updatePhotos,
     updateHero,
     syncControls,
@@ -281,6 +291,7 @@ async function boot() {
   })
   interactions(app)
   editor(app)
+  initLiquidGlass()
   last = performance.now()
   animate(last)
   dismissLoading()

@@ -94,11 +94,40 @@ export function editor(app) {
     return group
   }
   function settings() {
-    body.innerHTML = `<section id="palette"><h3>舞台配色</h3></section>
+    body.innerHTML = `<section id="look"><h3>舞台氛围</h3><div class="row" id="looks"></div>
+      <p>暗房环绕是照片环绕短片的暖调舞台；极简展厅是安静的美术馆挂画。</p></section>
+      <section id="placing"><h3>主角站位</h3><div class="row" id="hero-modes"></div>
+      <p>前景特写让半身照也能当主角，照片下缘会延伸出画面，不落在地面上。</p></section>
+      <section id="palette"><h3>舞台配色</h3></section>
       <section id="wall"><h3>环绕舞台</h3></section>
       <section id="center"><h3>中心主角</h3></section>
       <section id="stand"><h3>摆台模式</h3></section>
       <section>${submit('恢复默认参数', 'reset', 'wide')}</section>`
+    select(
+      $('#looks'),
+      [
+        ['darkroom', '暗房环绕'],
+        ['gallery', '极简展厅'],
+      ],
+      app.project.options.look,
+      (v) => {
+        app.setLook(v)
+        refresh()
+      },
+    )
+    select(
+      $('#hero-modes'),
+      [
+        ['stage', '舞台站立'],
+        ['front', '前景特写'],
+      ],
+      app.project.options.heroMode,
+      (v) => {
+        app.project.options.heroMode = v
+        app.invalidate()
+        app.save()
+      },
+    )
     $('#palette').append(
       swatches(),
       Object.assign(document.createElement('p'), {
@@ -124,6 +153,7 @@ export function editor(app) {
     $('#reset').onclick = () => {
       Object.assign(app.project.options, defaults)
       app.setTheme(defaults.theme)
+      app.setLook(defaults.look)
       app.stage.resetMotion()
       refresh()
       settings()

@@ -2,6 +2,7 @@ node_modules/
 build/
 release/
 .preview/
+.agents/
 .qa/
 .workbuddy/
 backup/
