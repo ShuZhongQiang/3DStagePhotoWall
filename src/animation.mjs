@@ -41,41 +41,38 @@ export function sequence(time, mode, options, reduced = false) {
       punch: 0,
       shake: 0,
       shock: 0,
+      heroReveal: 1,
+      warp: 0,
+      wave: 0,
     }
   }
   const opened = film
   const marquee = opened && t < BEATS.suck ? 1 : 0
-  const marqueeIndex =
-    !marquee
-      ? 0
-      : t < BEATS.marquee[1]
-        ? 0
-        : t < BEATS.marquee[2]
-          ? 1
-          : t < BEATS.marquee[3]
-            ? 2
-            : 3
+  const marqueeIndex = marquee ? BEATS.marquee.reduce((idx, at, i) => t >= at ? i : idx, 0) : 0
   const suck = opened ? clamp((t - BEATS.suck) / (BEATS.charge - BEATS.suck)) ** 2.2 : 0
   const charge = opened ? clamp((t - BEATS.charge) / (BEATS.burst - BEATS.charge)) : 0
   const burst = opened && t >= BEATS.burst && t < BEATS.landEnd ? 1 : 0
   const d = t - BEATS.burst
-  // Cap the full-white plateau so 30 fps export never shows more than two
-  // white frames, even when the 30s film runs at half speed.
+  // A brief, partial exposure accent rather than a full-white strobe;
+  // the hold is bounded in real time for both export durations.
   const flashHold = Math.min(0.04, (2 / 30) * (15 / duration))
   const flash =
     opened && d >= 0
       ? d <= flashHold
-        ? 1
+        ? 0.52
         : d < 0.14
-          ? Math.exp(-(d - flashHold) / 0.025)
+          ? 0.52 * Math.exp(-(d - flashHold) / 0.025)
           : 0
       : 0
   const exposure = opened && d >= 0 && d < 1.5 ? Math.exp(-d / 0.18) : 0
   const punch = opened && d >= 0 && d < 1.5 ? Math.exp(-d / 0.12) : 0
   const shake = opened && d >= 0 && d < 1.0 ? Math.exp(-d / 0.08) : 0
-  const shockT = (t - BEATS.burst) / (3.35 - BEATS.burst)
+  const shockT = (t - BEATS.burst) / 1.24
   const shock = opened && shockT > 0 && shockT < 1 ? shockT : 0
-  const open = opened ? smooth(t, BEATS.suck, 1.64) * (1 - smooth(t, BEATS.returnStart, BEATS.accent4)) : 1
+  const heroReveal = opened ? smooth(t, BEATS.burst + 0.045, BEATS.burst + 0.22) : 1
+  const warp = opened && t >= BEATS.suck && t < BEATS.burst ? smooth(t, BEATS.suck, BEATS.charge) * (0.55 + 0.45 * charge) : 0
+  const wave = opened && d >= 0 && d < 1.24 ? Math.exp(-d / 0.58) * smooth(d, 0, 0.04) : 0
+  const open = opened ? smooth(t, BEATS.suck, BEATS.burst) * (1 - smooth(t, BEATS.returnStart, BEATS.accent4)) : 1
   const gather = opened ? smooth(t, BEATS.landStart, BEATS.landEnd) : 1
   const layers = opened
     ? smooth(t, BEATS.layersStart, BEATS.accent2) * (1 - smooth(t, BEATS.returnStart, BEATS.accent4))
@@ -83,7 +80,7 @@ export function sequence(time, mode, options, reduced = false) {
       ? 0.34
       : 0.48
   const travel = opened
-    ? t + smooth(t, 1.4, 3.0) * 1.4 + smooth(t, BEATS.layersStart, BEATS.accent2) * 1.3
+    ? t + smooth(t, BEATS.suck, BEATS.landStart) * 1.4 + smooth(t, BEATS.layersStart, BEATS.accent2) * 1.3
     : t * (calm ? 0.22 : 0.7)
   const pulse = opened
     ? Math.exp(-((t - BEATS.burst) ** 2) * 3) + 0.72 * Math.exp(-((t - BEATS.accent2) ** 2) * 3)
@@ -108,6 +105,9 @@ export function sequence(time, mode, options, reduced = false) {
     punch,
     shake,
     shock,
+    heroReveal,
+    warp,
+    wave,
   }
 }
 
@@ -261,7 +261,7 @@ export function wall(a, count, seq, options, drag = 0, zoom = 1, cache = null) {
       let flightP = 1,
         flightAlpha = 1
       if (flying) {
-        const arrive = BEATS.landStart + r2 * 0.75
+        const arrive = BEATS.landStart + r2 * (BEATS.landEnd - BEATS.landStart - 0.13)
         flightP = clamp((seq.t - BEATS.burst) / (arrive - BEATS.burst))
         const cfx = (corners[0] + corners[3] + corners[6] + corners[9]) / 4
         const cfy = (corners[1] + corners[4] + corners[7] + corners[10]) / 4
@@ -406,21 +406,21 @@ export function heroSize(a, photo, seq, options) {
   const bob = calm ? 0.014 * Math.sin(0.7 * travel) : 0
   const rawHeight = mix(initial, goal, open)
   const rawTop = mix(0.5 - initial * 0.5, (photo.cut ? 0.754 : 0.485 + goal / 2) - goal * base, open)
-  // Opening: the hero swells as photos are drawn in, coils down during the
-  // charge, then takes a 5% accent bounce on the BGM downbeat (3.75).
-  let env = 1
-  if (seq.film && !seq.reduced) {
-    const t = seq.t
-    if (t >= BEATS.suck && t < BEATS.charge) env = 1 + 0.12 * seq.suck
-    else if (t >= BEATS.charge && t < BEATS.burst) env = 1.12 - 0.18 * seq.charge
-    if (t >= BEATS.bgm && t < BEATS.bgm + 0.3) {
-      const k = (t - BEATS.bgm) / 0.3
-      env *= 1 + 0.05 * (1 - k) ** 2
-    }
+  // The portrait emerges from the same focal point as the photo explosion.
+  // A restrained overshoot lands precisely on the existing hero geometry.
+  let height = rawHeight
+  let top = rawTop
+  let subjectX = a / 2 + open * (options.offset * 0.15 * Math.min(1, a) + bob)
+  if (seq.film && !seq.reduced && seq.t >= BEATS.burst && seq.t < BEATS.heroEnd) {
+    const k = clamp((seq.t - BEATS.burst) / (BEATS.heroEnd - BEATS.burst))
+    const back = 1 + 2.1 * (k - 1) ** 3 + 1.1 * (k - 1) ** 2
+    height *= 0.07 + 0.93 * back
+    const focus = 0.44 - 0.012 * clamp((1.28 - a) / 0.8)
+    const targetCenter = rawTop + rawHeight * 0.5
+    const center = mix(focus, targetCenter, easeOut(k))
+    top = center - height * 0.5
+    subjectX = mix(a / 2, subjectX, easeOut(k))
   }
-  const height = rawHeight * env
-  const top = rawTop + (rawHeight - height) * 0.5
-  const subjectX = a / 2 + open * (options.offset * 0.15 * Math.min(1, a) + bob)
   return {
     height,
     top,
@@ -428,6 +428,27 @@ export function heroSize(a, photo, seq, options) {
     w: ratio * height,
     bleed: height * pad,
     foot: top + base * height,
+  }
+}
+
+export function marqueeMotion(t, index, aspect, ratio) {
+  const start = BEATS.marquee[index]
+  const end = BEATS.marquee[index + 1] ?? BEATS.suck
+  const k = clamp((t - start) / (end - start))
+  const dir = index % 2 ? -1 : 1
+  const fit = Math.min(0.735, aspect * 0.88 / ratio)
+  if (!index) return { x: aspect / 2, scale: 1, fit, angle: 0, trail: 0 }
+  // Travel from outside frame, pass the centre, then settle. Fast cuts
+  // deliberately have less rebound rather than repeating the same bounce.
+  const overshoot = 1.55 - 0.85 * index / (BEATS.marquee.length - 1)
+  const q = clamp(k / 0.88)
+  const back = 1 + (1 + overshoot) * (q - 1) ** 3 + overshoot * (q - 1) ** 2
+  return {
+    x: aspect / 2 + dir * (aspect * 0.62 + ratio * fit / 2) * (1 - back),
+    scale: 0.94 + 0.06 * easeOut(q),
+    fit,
+    angle: dir * 0.12 * (1 - q) ** 2,
+    trail: Math.max(0, 1 - q * 2),
   }
 }
 

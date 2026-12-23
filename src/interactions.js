@@ -173,7 +173,7 @@ export function interactions(app) {
   })
   function applyMode(next) {
     app.mode = next
-    app.time = next === 'film' ? 0 : 3
+    app.time = next === 'frame' ? 3 : 0
     stage.resetMotion()
     app.play(true)
     app.resize()

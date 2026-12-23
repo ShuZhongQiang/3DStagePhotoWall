@@ -1,5 +1,7 @@
 import {
   WebGLRenderer,
+  WebGLRenderTarget,
+  PlaneGeometry,
   Scene,
   Camera,
   Mesh,
@@ -119,8 +121,62 @@ class GPU {
   resize(w, h) {
     this.renderer.setSize(w, h, false)
     this.aspect = w / h
+    this.width = w
+    this.height = h
+    if(this.target) this.target.setSize(w,h)
   }
-  render(layers) {
+  ensurePost() {
+    if(this.target) return
+    this.target = new WebGLRenderTarget(this.width,this.height,{depthBuffer:false,stencilBuffer:false})
+    this.postScene = new Scene()
+    this.postMaterial = new RawShaderMaterial({
+      depthTest:false,depthWrite:false,
+      uniforms:{
+        tex:{value:this.target.texture},aspect:{value:this.aspect},focus:{value:0.44},
+        implode:{value:0},wave:{value:0},radius:{value:0}
+      },
+      vertexShader:`
+        precision highp float;
+        attribute vec3 position;attribute vec2 uv;
+        varying vec2 vUv;
+        void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}
+      `,
+      fragmentShader:`
+        precision highp float;
+        uniform sampler2D tex;uniform float aspect,focus,implode,wave,radius;
+        varying vec2 vUv;
+        vec2 safeUv(vec2 uv){return clamp(uv,vec2(0.001),vec2(0.999));}
+        void main(){
+          vec2 center=vec2(.5,1.-focus);
+          vec2 p=(vUv-center)*vec2(aspect,1.);
+          float r=length(p);
+          vec2 n=p/max(r,0.0001);
+          float fall=exp(-r*r/0.15);
+          float theta=implode*1.35*fall;
+          float sn=sin(theta),cs=cos(theta);
+          vec2 swirl=vec2(cs*p.x-sn*p.y,sn*p.x+cs*p.y);
+          vec2 q=mix(p,swirl,implode*0.88);
+          q+=n*(0.09*implode*fall*(1.-exp(-r*22.)));
+          float reach=length(vec2(aspect*.5,max(focus,1.-focus)))*1.18;
+          float ring=0.025+reach*(1.-pow(1.-radius,2.));
+          float width=.065+radius*.095;
+          float band=exp(-pow((r-ring)/width,2.));
+          float ripple=sin((r-ring)/width*3.3)*band;
+          q+=n*wave*.11*ripple;
+          vec2 uv=center+q/vec2(aspect,1.);
+          vec2 shift=n/vec2(aspect,1.)*wave*band*.006;
+          vec3 color=vec3(texture2D(tex,safeUv(uv+shift)).r,texture2D(tex,safeUv(uv)).g,texture2D(tex,safeUv(uv-shift)).b);
+          // A fine lensing edge, not a white opaque overlay. Keep portrait clear.
+          color+=wave*band*.11*vec3(.78,.84,1.);
+          gl_FragColor=vec4(color,1.);
+        }
+      `,
+    })
+    this.postQuad = new Mesh(new PlaneGeometry(2,2),this.postMaterial)
+    this.postQuad.frustumCulled=false
+    this.postScene.add(this.postQuad)
+  }
+  render(layers, effect = null) {
     const live = new Set()
     for (const [name, image, items] of layers) {
       if (!items.length) continue
@@ -139,7 +195,16 @@ class GPU {
       b.update(items, this.aspect)
     }
     for (const name of this.batches.keys()) if (!live.has(name)) this.remove(name)
-    this.renderer.render(this.scene, this.camera)
+    if (effect && (effect.implode > 0.001 || effect.wave > 0.001)) {
+      this.ensurePost()
+      const u=this.postMaterial.uniforms
+      u.aspect.value=this.aspect;u.focus.value=effect.focus
+      u.implode.value=effect.implode;u.wave.value=effect.wave;u.radius.value=effect.radius
+      this.renderer.setRenderTarget(this.target)
+      this.renderer.render(this.scene,this.camera)
+      this.renderer.setRenderTarget(null)
+      this.renderer.render(this.postScene,this.camera)
+    } else this.renderer.render(this.scene, this.camera)
   }
   remove(name) {
     const b = this.batches.get(name)
@@ -149,6 +214,7 @@ class GPU {
   }
   dispose() {
     for (const name of this.batches.keys()) this.remove(name)
+    if(this.target){this.target.dispose();this.postQuad.geometry.dispose();this.postMaterial.dispose()}
     this.renderer.dispose()
     this.renderer.forceContextLoss()
   }

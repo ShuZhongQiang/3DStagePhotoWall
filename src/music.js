@@ -1,6 +1,9 @@
 import { $, icon, say, timeText } from './ui.js'
 import { dataURL } from './library.js'
-import { BEATS, SFX, SFX_BUS_GAIN, sfxEnabled, bgmGated } from './cues.mjs'
+import { BEATS, SFX, SFX_BUS_GAIN, sfxEnabled, GOODBYE, bgmTiming, isChorus, soundtrackGain, sfxCueGain } from './cues.mjs'
+
+const GOODBYE_URL = new URL('./music/goodbye-chorus.wav', import.meta.url).href
+const GOODBYE_ALBUM_URL = new URL('./music/goodbye-album.m4a', import.meta.url).href
 
 // Vite fingerprints each file; keep the map explicit so every cue is emitted
 // into the build and listed in the offline service-worker manifest.
@@ -93,13 +96,32 @@ export class Sound {
     }
     return this.sfx
   }
-  async load(music) {
+  async load(music, film = true) {
     const sfx = this.loadSfx()
     if (!music) {
       await sfx
       return null
     }
     const ctx = this.audio()
+    if (music.src === GOODBYE.src) {
+      // Two independent masters: short, tightly synchronized film chorus;
+      // longer, gentle piano arrangement for continuous album playback.
+      const url = film ? GOODBYE_URL : GOODBYE_ALBUM_URL
+      this.goodbyeBuffers ||= new Map()
+      if (!this.goodbyeBuffers.has(url)) {
+        const loading = fetch(url).then(response => {
+          if (!response.ok) throw Error('Music could not be loaded')
+          return response.arrayBuffer()
+        }).then(data => ctx.decodeAudioData(data)).catch(error => {
+          this.goodbyeBuffers.delete(url)
+          throw error
+        })
+        this.goodbyeBuffers.set(url, loading)
+      }
+      const buffer = await this.goodbyeBuffers.get(url)
+      await sfx
+      return buffer
+    }
     if (music.src === this.key) {
       await sfx
       return this.buffer
@@ -147,7 +169,7 @@ export class Sound {
       const ctx = this.audio()
       if (ctx.state === 'suspended') await ctx.resume()
       const [buf, sfx] = await Promise.all([
-        music ? this.load(music) : null,
+        music ? this.load(music, film) : null,
         wantSfx ? this.loadSfx() : Promise.resolve(null),
       ])
       if (token !== this.token) return
@@ -155,26 +177,26 @@ export class Sound {
       const volume = options.volume
       const now = ctx.currentTime
       if (music && buf) {
-        const gated = bgmGated(app.project)
-        const entryReal = gated ? BEATS.bgm * scale : 0
+        const timing = bgmTiming(app.project, options.duration, app.time, buf.duration, film)
         const node = ctx.createBufferSource()
         node.buffer = buf
         node.loop = true
         const gain = ctx.createGain()
-        if (gated && app.time < entryReal) {
-          // Start silent on the bar-2 downbeat; 60 ms ramp avoids a click.
-          const startAt = now + (entryReal - app.time)
-          gain.gain.setValueAtTime(0, now)
-          gain.gain.setValueAtTime(0, startAt)
-          gain.gain.linearRampToValueAtTime(volume, startAt + 0.06)
-          node.connect(gain).connect(ctx.destination)
-          node.start(startAt, (entryReal + options.start) % buf.duration)
-        } else {
-          gain.gain.setValueAtTime(0, now)
-          gain.gain.linearRampToValueAtTime(volume, now + 0.06)
-          node.connect(gain).connect(ctx.destination)
-          node.start(now, (app.time + options.start) % buf.duration)
+        const startAt = now + timing.delay
+        const level = volume * soundtrackGain(app.project)
+        const remaining = options.duration - app.time - timing.delay
+        const tail = 0.32
+        const timedTail = film && isChorus(app.project) && remaining > 0
+        const currentLevel = timedTail ? level * Math.min(1, remaining / tail) : level
+        gain.gain.setValueAtTime(0, now)
+        gain.gain.setValueAtTime(0, startAt)
+        gain.gain.linearRampToValueAtTime(currentLevel, startAt + timing.fade)
+        if (timedTail && remaining > timing.fade) {
+          gain.gain.setValueAtTime(currentLevel, startAt + Math.max(timing.fade, remaining - tail))
+          gain.gain.linearRampToValueAtTime(0, startAt + remaining)
         }
+        node.connect(gain).connect(ctx.destination)
+        node.start(startAt, timing.offset)
         this.node = this.track(node)
         this.gain = this.track(gain)
       }
@@ -187,24 +209,34 @@ export class Sound {
           const buffer = sfx.get(cue.file)
           if (!buffer) continue
           const realAt = cue.at * scale
-          const length = buffer.duration / cue.rate
+          const limit = cue.until ? (cue.until - cue.at) * scale : Infinity
+          const rate = cue.fit ? buffer.duration / Math.min(limit,buffer.duration) : cue.rate
+          const length = Math.min(limit, buffer.duration / rate)
           let when, offset
           if (realAt > app.time) {
             when = now + (realAt - app.time)
             offset = 0
           } else if (app.time < realAt + length) {
             when = now
-            offset = (app.time - realAt) * cue.rate
+            offset = (app.time - realAt) * rate
           } else continue
           const node = ctx.createBufferSource()
           node.buffer = buffer
-          node.playbackRate.value = cue.rate
+          node.playbackRate.value = rate
           const gain = ctx.createGain()
-          gain.gain.value = cue.gain
+          const cueLevel = sfxCueGain(app.project, cue)
+          gain.gain.value = cueLevel
           node.connect(gain).connect(bus)
           this.track(node)
           this.track(gain)
-          node.start(when, Math.max(0, offset))
+          const remaining = length - offset / rate
+          if (remaining <= 0) continue
+          if(cue.until){
+            gain.gain.setValueAtTime(cueLevel,when)
+            gain.gain.setValueAtTime(cueLevel,when+Math.max(0,remaining-0.06))
+            gain.gain.linearRampToValueAtTime(0,when+remaining)
+          }
+          node.start(when,Math.max(0,offset),remaining*rate)
         }
       }
     } catch {
@@ -229,24 +261,15 @@ export class Sound {
       node.buffer = input
       node.loop = true
       const gain = out.createGain()
-      // Built-in music box: silence through bar 1, 60 ms ramp on the 3.75
-      // downbeat, then buffer position tracks video time (bar 2–4, 11.25 s).
-      // Imported tracks fade in from 0 as before.
-      if (bgmGated(project)) {
-        const entryReal = BEATS.bgm * scale
-        gain.gain.setValueAtTime(0, 0)
-        gain.gain.setValueAtTime(0, entryReal)
-        gain.gain.linearRampToValueAtTime(volume, entryReal + 0.06)
-        node.connect(gain).connect(out.destination)
-        node.start(entryReal, (entryReal + options.start) % input.duration)
-      } else {
-        gain.gain.setValueAtTime(0, 0)
-        gain.gain.linearRampToValueAtTime(volume, 0.07)
-        node.connect(gain).connect(out.destination)
-        node.start(0, options.start % input.duration)
-      }
-      gain.gain.setValueAtTime(volume, duration - 0.5)
+      const timing = bgmTiming(project, duration, 0, input.duration)
+      const level = volume * soundtrackGain(project)
+      gain.gain.setValueAtTime(0, 0)
+      gain.gain.setValueAtTime(0, timing.delay)
+      gain.gain.linearRampToValueAtTime(level, timing.delay + timing.fade)
+      gain.gain.setValueAtTime(level, duration - (isChorus(project) ? 0.32 : 0.5))
       gain.gain.linearRampToValueAtTime(0, duration)
+      node.connect(gain).connect(out.destination)
+      node.start(timing.delay, timing.offset)
     }
     if (wantSfx && sfx?.size) {
       const bus = out.createGain()
@@ -259,11 +282,21 @@ export class Sound {
         if (at >= duration) continue
         const node = out.createBufferSource()
         node.buffer = buffer
-        node.playbackRate.value = cue.rate
+        const limit = cue.until ? (cue.until-cue.at)*scale : Infinity
+        const rate = cue.fit ? buffer.duration / Math.min(limit,buffer.duration) : cue.rate
+        const length = Math.min(limit,buffer.duration/rate,duration-at)
+        if(length<=0) continue
+        node.playbackRate.value = rate
         const gain = out.createGain()
-        gain.gain.value = cue.gain
+        const cueLevel = sfxCueGain(project, cue)
+        gain.gain.value = cueLevel
         node.connect(gain).connect(bus)
-        node.start(at, 0)
+        if(cue.until){
+          gain.gain.setValueAtTime(cueLevel,at)
+          gain.gain.setValueAtTime(cueLevel,at+Math.max(0,length-0.06))
+          gain.gain.linearRampToValueAtTime(0,at+length)
+        }
+        node.start(at,0,length*rate)
       }
     }
     return out.startRendering()
@@ -279,6 +312,7 @@ export function musicPanel({ app, submit, range, refresh, body }) {
       ${submit('无音乐', 'silence')}
       ${submit(icon('music') + '星夜八音盒', 'piano')}
     </div>
+    ${submit(icon('music') + GOODBYE.name, 'goodbye', 'wide gap')}
     <input id="local" type="file" accept="audio/*">
     ${submit(icon('plus') + '导入本地音乐', 'choose', 'wide gap')}
     <p id="track"></p></section>
@@ -291,15 +325,17 @@ export function musicPanel({ app, submit, range, refresh, body }) {
     <p>片头与落位音效始终随影片播放（静音摆台除外）。导出时可取消包含配乐，只保留音效，方便在短视频平台添加音乐。</p>`
   $('#silence').setAttribute('aria-pressed', !p.music)
   $('#piano').setAttribute('aria-pressed', p.music?.src === 'piano')
-  $('#track').textContent = p.music?.name || '当前无配乐'
+  $('#goodbye').setAttribute('aria-pressed', isChorus(p))
+  $('#track').textContent = isChorus(p) ? GOODBYE.name : p.music?.name || '当前无配乐'
   async function change(music) {
     const tag = $('#track')
     tag.textContent = '正在读取音乐…'
     try {
-      await sound.load(music)
+      await sound.load(music, app.mode !== 'album')
       if (!tag.isConnected) return
       p.music = music
       o.start = 0
+      if (app.mode === 'album' && isChorus(p)) app.time = 0
       refresh()
       app.syncAudio()
       musicPanel({ app, submit, range, refresh, body })
@@ -309,6 +345,7 @@ export function musicPanel({ app, submit, range, refresh, body }) {
   }
   $('#silence').onclick = () => change(null)
   $('#piano').onclick = () => change({ name: '星夜八音盒 · 原创配乐', src: 'piano' })
+  $('#goodbye').onclick = () => change({ ...GOODBYE })
   $('#choose').onclick = () => $('#local').click()
   $('#local').onchange = async (e) => {
     const file = e.target.files[0]
@@ -331,7 +368,7 @@ export function musicPanel({ app, submit, range, refresh, body }) {
       const volume = range('volume', '音量', 0, 1, 0.01)
       const start = range(
         'start',
-        '音乐起点',
+        isChorus(p) ? '电影副歌起点' : '音乐起点',
         0,
         Math.max(0.05, buffer.duration - 0.1),
         0.05,
@@ -339,14 +376,14 @@ export function musicPanel({ app, submit, range, refresh, body }) {
       )
       const marker = () => {
         const entry = (o.duration * BEATS.bgm) / 15
-        const offset = p.music?.src === 'piano' ? entry : 0
-        const t = (o.start + offset) % buffer.duration
-        $('#sync-point').textContent =
-          `片头音效之后，配乐在第 ${entry.toFixed(2)} 秒进入，对应音乐第 ${t.toFixed(2)} 秒。移动起点可以对齐重拍，短音频将循环。`
+        const timing = bgmTiming(p, o.duration, entry, buffer.duration)
+        $('#sync-point').textContent = isChorus(p)
+          ? `相册模式自动循环整曲（约 3 分 20 秒）；电影模式在第 ${entry.toFixed(2)} 秒切入副歌。电影起点为 ${timing.offset.toFixed(2)} 秒，建议保持 0。`
+          : `电影爆炸点 ${entry.toFixed(2)} 秒对应音乐第 ${timing.offset.toFixed(2)} 秒。移动滑块可调整起点，短音频会循环。`
       }
       marker()
       volume.addEventListener('input', () => {
-        if (sound.gain) sound.gain.gain.value = o.volume
+        if (sound.gain) sound.gain.gain.value = o.volume * soundtrackGain(p)
       })
       start.addEventListener('input', marker)
       start.onchange = () => app.syncAudio()

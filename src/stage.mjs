@@ -11,9 +11,10 @@ import {
   soften,
   floorGloss,
   solid,
-  shockRing,
+  burstDust,
+  singularity,
 } from './light.mjs'
-import { sequence, heroSize, clamp, wall, inside, createWallCache } from './animation.mjs'
+import { sequence, heroSize, clamp, wall, inside, createWallCache, marqueeMotion } from './animation.mjs'
 import { BEATS, SNAP_CUES, marqueeIndices } from './cues.mjs'
 import { paletteById } from './palettes.mjs'
 
@@ -62,7 +63,8 @@ export class Stage {
     this.gloss = floorGloss(this.a, this.height, this.palette)
     this.rings = platform(this.a, this.height, this.palette)
     this.shade = vignette(this.a, this.palette)
-    this.shockTex = shockRing(this.palette)
+    this.dustTex = burstDust(this.palette)
+    this.coreTex = singularity(this.palette)
   }
   buildPrints() {
     if (!this.images || !this.original) return
@@ -99,53 +101,47 @@ export class Stage {
     this.buildScenery()
     this.screen = quad(0, 0, this.a, 1)
   }
-  // Four hard-cut shots inside the first & a half beats. Shot 0 stays at rest
-  // so t=0 matches the final frame exactly; shots 1–3 punch in from 1.09 with
-  // alternating horizontal offsets that settle back to zero by the cut.
-  renderMarquee(seq, a) {
+  marqueeLayers(seq, a, opacity = 1, prefix = '') {
     const idx = seq.marqueeIndex
-    const shots = marqueeIndices(this.images.length, this.main)
-    const isMain = idx === 0 || idx === 3
-    const img = isMain ? this.original : this.images[shots[idx]]
-    const ratio = isMain ? this.photo.ratio : img.width / img.height
-    const fit = Math.min(0.735, a / ratio)
-    let scale = 1,
-      dx = 0
-    if (idx !== 0) {
-      const start = BEATS.marquee[idx]
-      const end = idx === 3 ? BEATS.suck : BEATS.marquee[idx + 1]
-      const out = 1 - clamp((seq.t - start) / (end - start))
-      scale = 1 + 0.09 * out * out
-      dx = (idx % 2 ? 1 : -1) * 0.015 * out
-    }
-    const w = ratio * fit * scale
-    const h = fit * scale
-    const box = quad(a / 2 + dx - w / 2, 0.5 - h / 2, w, h)
+    const shot = marqueeIndices(this.images.length, this.main)[idx]
     const layers = [
-      layer('night', this.sky, this.screen),
-      layer('shade', this.shade, this.screen),
-      layer('backfill', this.blurred, this.screen, 0.22),
-      ['marquee', img, [{ points: box, alpha: 1, brightness: 1 }]],
+      layer(prefix+'night', this.sky, this.screen, opacity),
+      layer(prefix+'shade', this.shade, this.screen, opacity),
     ]
-    if (isMain && this.hasCut) {
-      // The cutout canvas carries shadow padding; draw it over the same padded
-      // rect the hero uses so its silhouette stays registered with the original.
-      const cutPad = h * this.photo.pad
-      layers.push([
-        'marquee-cut',
-        this.photo.image,
-        [
-          {
-            points: quad(a / 2 + dx - w / 2 - cutPad, 0.5 - h / 2 - cutPad, w + 2 * cutPad, h + 2 * cutPad),
-            alpha: 1,
-            brightness: 1,
-          },
-        ],
+    if (shot < 0) {
+      // A single-photo album still has a deliberate opening: a quiet seed
+      // of light rather than repeating and spoiling the only portrait.
+      const pulse = 0.5 + 0.5 * Math.sin(seq.t * Math.PI * 2.2)
+      const r = Math.min(a * 0.18,0.12) * (0.84 + 0.18 * pulse)
+      layers.push(layer(prefix+'memory-seed',this.coreTex,quad(a/2-r,0.44-r,r*2,r*2),opacity*(0.65+0.22*pulse)))
+      return layers
+    }
+    const img = this.images[shot]
+    const ratio = img.width / img.height
+    const { x, scale, fit, angle, trail } = marqueeMotion(seq.t, idx, a, ratio)
+    const w = ratio * fit * scale, h = fit * scale
+    const boxAt = (cx, cy, s=1) => {
+      const co = Math.cos(angle), si = Math.sin(angle)
+      return [[-1,-1],[1,-1],[1,1],[-1,1]].map(([u,v]) => [
+        cx + (u*w*co-v*h*si)*s/2, cy + (u*w*si+v*h*co)*s/2, 1,
       ])
     }
-    this.heroBounds = box
+    // Hold the previous memory during the first few arrival frames, so a
+    // new photo never cuts to an empty screen.
+    if (idx > 0 && trail > 0) {
+      const last = this.images[marqueeIndices(this.images.length,this.main)[idx-1]]
+      const lr = last.width / last.height, lh = Math.min(0.735, a*0.88/lr)
+      layers.push(layer(prefix+'marquee-last',last,quad(a/2-lr*lh/2,0.5-lh/2,lr*lh,lh),opacity*trail*0.65))
+      const dir = idx % 2 ? -1 : 1
+      layers.push([prefix+'marquee-trail',img,[1,2].map((n)=>({points:boxAt(x+dir*a*0.085*n,0.5),alpha:opacity*trail*(0.18/n),brightness:0.85}))])
+    }
+    layers.push(layer(prefix+'marquee',img,boxAt(x,0.5),opacity))
+    return layers
+  }
+  renderMarquee(seq, a) {
+    this.heroBounds = null
     this.visible = []
-    this.renderer.render(layers)
+    this.renderer.render(this.marqueeLayers(seq,a))
   }
   render(time, mode, options, reduced = false) {
     const { a, screen } = this
@@ -174,8 +170,8 @@ export class Stage {
     }
     // Two previous 30 fps samples become fading trails behind the burst cards.
     const ghosts = []
-    if (film && !reduced && t >= BEATS.burst && t <= 3.9 && cells.length) {
-      const env = smooth(t, BEATS.burst, BEATS.burst + 0.1) * (1 - smooth(t, 3.8, 3.9))
+    if (film && !reduced && t >= BEATS.burst && t <= BEATS.landEnd && cells.length) {
+      const env = smooth(t, BEATS.burst, BEATS.burst + 0.1) * (1 - smooth(t, BEATS.landEnd - 0.2, BEATS.landEnd))
       if (env > 0.001) {
         const prev1 = wall(
           a,
@@ -246,7 +242,7 @@ export class Stage {
     // Slow glints crawling across the polished floor; each snap adds a small
     // landing shimmer along the bottom edge.
     const landPulse =
-      film && !reduced && t >= 3.3 && t < 4.25
+      film && !reduced && t >= BEATS.landStart && t < BEATS.landEnd + 0.15
         ? SNAP_CUES.reduce((sum, at) => sum + Math.exp(-(((t - at) / 0.055) ** 2)), 0)
         : 0
     for (let i = 0; i < 9; i++) {
@@ -294,21 +290,17 @@ export class Stage {
       }
     }
     const hero = heroSize(a, photo, seq, options)
+    const opening = film && !reduced
+    const focus = 0.44 - 0.012 * clamp((1.28 - a) / 0.8)
+    const reveal = opening ? seq.heroReveal : 1
     const { top, height, x, w, bleed: p, foot } = hero
     const art = quad(x - w / 2 - p, top - p, w + 2 * p, height + 2 * p)
-    this.heroBounds = quad(x - Math.min(w * 0.5, height * 0.31), top, Math.min(w, height * 0.62), height)
+    this.heroBounds = reveal > 0.1 ? quad(x - Math.min(w * 0.5, height * 0.31), top, Math.min(w, height * 0.62), height) : null
     // Spiral inhale: every non-hero print starts on an outer golden-angle ring
     // and races inward, ending tiny and faded just before the charge.
     const suckItems = []
     if (film && !reduced && t >= BEATS.suck && t < BEATS.burst && seq.suck > 0 && seq.suck < 1 && this.images.length > 1) {
-      const { ratio, bounds } = photo
-      let centerX = x,
-        centerY = top + height / 2
-      if (photo.cut && bounds) {
-        const [bcx, bbase, , bsh] = bounds
-        centerX = x + (bcx - ratio / 2) * height
-        centerY = top + (bbase - bsh * 0.5) * height
-      }
+      const centerX = a / 2, centerY = focus
       const s = seq.suck
       const diag = Math.hypot(a, 1)
       const fadeSuck = 1 - smooth(s, 0.85, 1)
@@ -348,24 +340,44 @@ export class Stage {
       ['mirror', this.tiles.reflect, mirrors],
       layer('rings', this.rings, screen, clamp(open * glow)),
     ]
-    if (film && !reduced && seq.shock > 0) {
-      const r = 0.05 + 0.7 * seq.shock
-      const ringAlpha = clamp(0.8 * (1 - seq.shock))
-      layers.push([
-        'shock',
-        this.shockTex,
-        [
-          {
-            points: quad(a / 2 - r, 0.75 - r * 0.34, r * 2, r * 0.68),
-            alpha: ringAlpha,
-            bottom: ringAlpha,
-            brightness: 1,
-          },
-        ],
-      ])
+    if (opening && t >= BEATS.suck && t < BEATS.burst) {
+      const radius = (0.19 - 0.105 * seq.suck - 0.022 * seq.charge) * Math.min(1,a*1.7)
+      const alpha = smooth(t, BEATS.suck, BEATS.suck+0.12)
+      const spin = (t-BEATS.suck)*3.8
+      const core = [[-1,-1],[1,-1],[1,1],[-1,1]].map(([u,v])=>[
+        a/2 + radius*(u*Math.cos(spin)-v*Math.sin(spin)),
+        focus + radius*(u*Math.sin(spin)+v*Math.cos(spin)),1])
+      layers.push(layer('singularity',this.coreTex,core,alpha))
+    }
+    const burstCloud = [], burstSparks = []
+    if (opening && t >= BEATS.burst && t < BEATS.burst + 1.72) {
+      const elapsed = t - BEATS.burst
+      const diagonal = Math.hypot(a/2, Math.max(focus,1-focus))
+      for(let i=0;i<sparks.length;i++){
+        const [u,v,k,z] = sparks[i]
+        const delay = k*0.085, age = elapsed-delay
+        if(age<0) continue
+        const life = 0.65 + z*0.95
+        const q = clamp(age/life)
+        if(q>=1) continue
+        const ang = u*Math.PI*2 + 0.25*(1-q)*Math.sin(v*6.28)
+        const distance = diagonal*(0.15+1.32*v)*(1-(1-q)**2.4)
+        const px = a/2 + Math.cos(ang)*distance, py = focus + Math.sin(ang)*distance
+        const alpha = smooth(age,0,0.08)*(1-smooth(q,0.43,1))
+        if(i%3===0){
+          const size = (0.045+0.12*k)*(0.42+1.3*q)
+          burstCloud.push({points:quad(px-size,py-size*0.72,size*2,size*1.44),alpha:alpha*(0.38+z*0.42)})
+        } else {
+          const size = 0.002+0.011*k
+          const len = 0.014+0.10*v*(1-q)
+          const dx=Math.cos(ang),dy=Math.sin(ang)
+          burstSparks.push({points:[[px-dx*len-dy*size,py-dy*len+dx*size,1],[px-dy*size,py+dx*size,1],[px+dy*size,py-dx*size,1],[px-dx*len+dy*size,py-dy*len-dx*size,1]],alpha:alpha*(0.44+0.52*k)})
+        }
+      }
+      layers.push(['blast-dust',this.dustTex,burstCloud],['blast-sparks',this.glint,burstSparks])
     }
     layers.push(['dust', this.glint, lights])
-    if (photo.cut && open > 0.01) {
+    if (photo.cut && open > 0.01 && reveal > 0.01) {
       const span = 0.157
       const squash = 0.58
       const srcHeight = height + 2 * p
@@ -376,17 +388,18 @@ export class Stage {
       layers.push([
         'reflection',
         photo.reflect || photo.image,
-        [{ points: reflected, rect: [0, start, 1, end - start], alpha: 0, bottom: 1.15 * open * fade }],
+        [{ points: reflected, rect: [0, start, 1, end - start], alpha: 0, bottom: 1.15 * open * fade * reveal }],
       ])
     }
     if (suckItems.length) layers.push(['suck', this.tiles.sheet, suckItems])
-    if (open < 1) {
-      layers.push(layer('backfill', this.blurred, screen, 0.22 * (1 - open)))
-      layers.push(layer('start', this.original, quad(x - w / 2, top, w, height), 1 - open ** 0.48))
+    if (open < 1 && (!opening || t >= BEATS.burst)) {
+      layers.push(layer('backfill', this.blurred, screen, 0.22 * (1 - open) * reveal))
+      layers.push(layer('start', this.original, quad(x - w / 2, top, w, height), (1 - open ** 0.48) * reveal))
     }
-    const heroAlpha = (photo.cut ? 1 : open) * fade
-    const heroGain = film && !reduced && t < BEATS.burst ? 1 + 0.18 * seq.suck : 1
-    layers.push(['hero', photo.image, [{ points: art, alpha: heroAlpha, bottom: heroAlpha, brightness: heroGain }]])
+    const heroAlpha = (photo.cut ? 1 : open) * fade * reveal
+    const heroGain = 1 + (opening ? 0.15 * seq.exposure * reveal : 0)
+    if (heroAlpha > 0.001) layers.push(['hero', photo.image, [{ points: art, alpha: heroAlpha, bottom: heroAlpha, brightness: heroGain }]])
+    if (burstCloud.length) layers.push(['foreground-dust', this.dustTex, burstCloud.filter((_,i)=>i%4===0).map(c=>({...c,alpha:c.alpha*0.42}))])
     if (!reduced) {
       const dimAlpha = film && t >= BEATS.charge && t < BEATS.burst ? 0.62 * seq.charge : 0
       if (dimAlpha > 0) layers.push(layer('dim', this.dimTex, screen, clamp(dimAlpha)))
@@ -418,7 +431,14 @@ export class Stage {
         }
       }
     }
-    this.renderer.render(layers)
+    // Return to precisely the opening composition without showing the
+    // main photo in the next cold open. The last frame equals the first.
+    if (opening && t >= 14.1) {
+      const fadeLoop = smooth(t,14.1,15)
+      layers.push(...this.marqueeLayers({t:0,marqueeIndex:0},a,fadeLoop,'loop-'))
+      if(fadeLoop > 0.99) this.heroBounds=null
+    }
+    this.renderer.render(layers, opening ? { implode: seq.warp, wave: seq.wave, radius: seq.shock, focus } : null)
   }
   hit(x, y) {
     if (this.heroBounds && inside(this.heroBounds, x, y)) return this.main

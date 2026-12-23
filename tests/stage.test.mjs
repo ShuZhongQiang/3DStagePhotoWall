@@ -1,11 +1,30 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { wall, sequence, heroSize, inside } from '../src/animation.mjs'
-import { BEATS, SFX, marqueeIndices } from '../src/cues.mjs'
+import { wall, sequence, heroSize, inside, marqueeMotion } from '../src/animation.mjs'
+import { BEATS, SFX, marqueeIndices, GOODBYE, bgmTiming, sfxCueGain } from '../src/cues.mjs'
 import { defaults as options } from '../src/options.mjs'
 import { embedAlbum } from '../src/portable.mjs'
 
-test('Both ends of the movie have the same original photo, with no cards', () => {
+test('Chorus starts at the explosion for both durations and seeks stay in sync', () => {
+  for (const duration of [15, 30]) {
+    const p = { music: GOODBYE, options: { start: 0 } }
+    const entry = duration / 4
+    assert.deepEqual(bgmTiming(p, duration, 0, 22.5), { entry, delay: entry, offset: 0, fade: 0.012 })
+    assert.equal(bgmTiming(p, duration, entry, 22.5).offset, 0)
+    assert.equal(bgmTiming(p, duration, entry + 2, 22.5).offset, 2)
+    const albumLength = 200.6
+    assert.equal(bgmTiming(p, duration, 1, albumLength, false).offset, 1)
+    const shifted = { ...p, options: { start: 3 } }
+    assert.equal(bgmTiming(shifted, duration, entry, 22.5).offset, 3)
+    assert.equal(bgmTiming(shifted, duration, 0, albumLength, false).offset, 0)
+    assert.ok(Math.abs(bgmTiming(shifted, duration, albumLength + 9.5, albumLength, false).offset - 9.5) < 1e-7)
+    assert.equal(bgmTiming({ music: { src: 'piano' }, options: { start: 0 } }, duration, 0, 15).offset, entry)
+    assert.ok(sfxCueGain(p, SFX.find(c => c.cue === 'snap')) < 0.5)
+    assert.equal(sfxCueGain(p, SFX.find(c => c.cue === 'shutter')), SFX[0].gain)
+  }
+})
+
+test('Both ends of the movie retain matching hero geometry and no wall cards', () => {
   for (const duration of [15, 30]) {
     const states = [0, duration].map((t) => sequence(t, 'film', { ...options, duration }))
     const frames = states.map((seq) => heroSize(9 / 16, { ratio: 1, pad: 0.08, cut: true }, seq, options))
@@ -14,7 +33,7 @@ test('Both ends of the movie have the same original photo, with no cards', () =>
       assert.equal(seq.open, 0)
       assert.ok(wall(9 / 16, 16, seq, options).every((card) => card.alpha === 0))
     }
-    assert.equal(sequence(duration * 0.3, 'film', { ...options, duration }).gather, 1)
+    assert.equal(sequence((BEATS.landEnd / 15) * duration, 'film', { ...options, duration }).gather, 1)
     assert.equal(sequence(duration * 0.8, 'film', { ...options, duration }).layers, 1)
   }
 })
@@ -83,13 +102,13 @@ test('Opening channels follow the cue sheet', () => {
   const at0 = sequence(0, 'film', options)
   assert.equal(at0.marquee, 1)
   assert.equal(at0.marqueeIndex, 0)
-  const mid = sequence(1.5, 'film', options)
+  const mid = sequence(BEATS.suck + 0.15, 'film', options)
   assert.equal(mid.marquee, 0)
   assert.ok(mid.open > 0)
   const pre = sequence(BEATS.burst - 0.01, 'film', options)
   assert.equal(pre.suck, 1)
   assert.ok(pre.charge > 0.9 && pre.charge <= 1)
-  const after = sequence(2.9, 'film', options)
+  const after = sequence(BEATS.burst + 0.05, 'film', options)
   assert.ok(after.flash > 0)
   assert.ok(after.punch > 0)
   assert.ok(after.gather < 1)
@@ -113,9 +132,9 @@ test('Settled wall window holds gather at 1 and layers rise to the second accent
 
 test('Burst cards stay hidden before the hit and launch from the centre', () => {
   const a = 16 / 9
-  const before = wall(a, 16, sequence(2.7, 'film', options), options)
+  const before = wall(a, 16, sequence(BEATS.burst - 0.1, 'film', options), options)
   assert.ok(before.every((card) => card.alpha === 0))
-  const during = wall(a, 16, sequence(2.83, 'film', options), options)
+  const during = wall(a, 16, sequence(BEATS.burst + 0.0175, 'film', options), options)
   assert.ok(during.length > 0)
   const cx = a / 2
   const cy = 0.44 - 0.012 * Math.max(0, Math.min(1, (1.28 - a) / 0.8))
@@ -127,14 +146,13 @@ test('Burst cards stay hidden before the hit and launch from the centre', () => 
 
 test('Beat sheet keeps the gate, burst and landing inside the timeline', () => {
   assert.equal(BEATS.bgm, 3.75)
-  assert.equal(BEATS.burst, 2.8125)
-  for (const duration of [15, 30]) assert.ok(BEATS.landEnd <= duration * 0.3)
+  assert.equal(BEATS.burst, BEATS.bgm)
+  assert.ok(BEATS.landEnd < BEATS.layersStart && BEATS.marquee.length >= 9)
   for (const count of [1, 2, 3, 16, 120]) {
     const shots = marqueeIndices(count, 0)
-    assert.equal(shots.length, 4)
-    assert.equal(shots[0], 0)
-    assert.equal(shots[3], shots[0])
-    assert.ok(shots.every((i) => i >= 0 && i < count))
+    assert.equal(shots.length, BEATS.marquee.length)
+    assert.ok(shots.every((i) => count === 1 ? i === -1 : i > 0 && i < count))
+    if (count >= 16) assert.equal(new Set(shots).size, shots.length)
   }
 })
 
@@ -146,5 +164,25 @@ test('SFX cue table is ordered inside the 15-unit timeline', () => {
   }
   for (let i = 1; i < SFX.length; i++) assert.ok(SFX[i].at >= SFX[i - 1].at)
   assert.ok(SFX.some((cue) => cue.cue === 'boom' && cue.at === BEATS.burst))
-  assert.ok(SFX.some((cue) => cue.cue === 'snap' && cue.at === BEATS.bgm))
+  assert.ok(SFX.some((cue) => cue.cue === 'snap' && cue.at >= BEATS.landStart))
+})
+
+test('Cold open accelerates, alternates entry direction, hides hero and syncs blast', () => {
+  const durations=BEATS.marquee.slice(1).map((t,i)=>t-BEATS.marquee[i])
+  assert.ok(durations[0] > durations.at(-1)*2)
+  for(const aspect of [9/16,16/9]){
+    const a=marqueeMotion(BEATS.marquee[1],1,aspect,1)
+    const b=marqueeMotion(BEATS.marquee[2],2,aspect,1)
+    assert.ok(a.x<0&&b.x>aspect)
+    assert.ok(marqueeMotion(BEATS.marquee[1]+durations[1]*0.55,1,aspect,1).x>aspect*0.525)
+  }
+  for(const duration of [15,30]){
+    const o={...options,duration}, s=(t)=>sequence(t*duration/15,'film',o)
+    assert.equal(s(BEATS.burst-.01).heroReveal,0)
+    assert.ok(s(BEATS.burst-.01).warp>.8)
+    assert.ok(s(BEATS.burst+.12).wave>0)
+    assert.equal(s(BEATS.heroEnd).heroReveal,1)
+    assert.equal(s(6).wave,0)
+    assert.equal(sequence(0,'film',o,true).heroReveal,1)
+  }
 })

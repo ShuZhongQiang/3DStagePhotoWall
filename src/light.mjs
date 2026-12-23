@@ -262,6 +262,43 @@ export function shockRing(p) {
   return ctx.canvas
 }
 
+// Soft, dense dust sprites, not an expanding ring. Seeded motion is supplied
+// by Stage and shared by previews and exports.
+export function burstDust(p) {
+  const ctx = surface(96, 96)
+  const rand = seedRandom(7301)
+  for (let i = 0; i < 40; i++) {
+    const angle = rand() * Math.PI * 2, r = rand() * 31
+    const x = 48 + Math.cos(angle) * r, y = 48 + Math.sin(angle) * r
+    const radius = 8 + rand() * 17
+    const g = ctx.createRadialGradient(x,y,0,x,y,radius)
+    g.addColorStop(0, 'rgba('+p.glint[i%2]+','+(0.06+rand()*0.12)+')')
+    g.addColorStop(1, 'rgba('+p.glint[i%2]+',0)')
+    ctx.fillStyle=g; ctx.fillRect(x-radius,y-radius,2*radius,2*radius)
+  }
+  return ctx.canvas
+}
+
+export function singularity(p) {
+  const ctx = surface(256,256)
+  const g=ctx.createRadialGradient(128,128,0,128,128,128)
+  g.addColorStop(0,'rgba(1,2,5,1)')
+  g.addColorStop(0.40,'rgba(1,2,5,1)')
+  g.addColorStop(0.47,'rgba('+p.glint[0]+',0.92)')
+  g.addColorStop(0.55,'rgba('+p.glint[1]+',0.22)')
+  g.addColorStop(0.8,'rgba('+p.glint[0]+',0.08)')
+  g.addColorStop(1,'rgba('+p.glint[0]+',0)')
+  ctx.fillStyle=g;ctx.fillRect(0,0,256,256)
+  ctx.lineCap='round'
+  for(let i=0;i<5;i++){
+    ctx.beginPath();ctx.strokeStyle='rgba('+p.glint[i%2]+','+(0.48-i*0.065)+')'
+    ctx.lineWidth=2.6-i*0.3
+    ctx.ellipse(128,128,69+i*9,49+i*8,-0.5+i*0.16,i*1.2,i*1.2+3.25)
+    ctx.stroke()
+  }
+  return ctx.canvas
+}
+
 export function vignette(a, p) {
   const look = p.vignette
   const ctx = surface(512, 512)

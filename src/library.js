@@ -3,6 +3,7 @@ import { clamp } from './animation.mjs'
 import { surface } from './light.mjs'
 import { defaults } from './options.mjs'
 import { palettes } from './palettes.mjs'
+import { GOODBYE } from './cues.mjs'
 export { defaults }
 
 const urls = import.meta.glob('../img/*.jpg', { query: '?url', import: 'default', eager: true })
@@ -14,7 +15,7 @@ export function demo() {
     photos: samples.map((_, i) => ({ src: i, cut: i === 0 ? 'demo' : null })),
     main: 0,
     options: { ...defaults },
-    music: null,
+    music: { ...GOODBYE },
   }
 }
 export const resolve = (src) => (Number.isInteger(src) ? samples[src] : src === 'demo' ? cut : src)
@@ -81,9 +82,9 @@ export function loadProject(p) {
   let music = null
   if (
     typeof p.music?.src === 'string' &&
-    (p.music.src === 'piano' || /^data:audio\/[\w.+-]+;base64,[a-zA-Z0-9+/=]+$/.test(p.music.src))
+    (p.music.src === 'piano' || p.music.src === GOODBYE.src || /^data:audio\/[\w.+-]+;base64,[a-zA-Z0-9+/=]+$/.test(p.music.src))
   ) {
-    music = { src: p.music.src, name: String(p.music.name).slice(0, 120) }
+    music = p.music.src === GOODBYE.src ? { ...GOODBYE } : { src: p.music.src, name: String(p.music.name).slice(0, 120) }
   }
   return { version: 1, main: p.main, photos, options, music }
 }
