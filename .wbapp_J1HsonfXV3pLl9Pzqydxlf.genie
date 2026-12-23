@@ -1,0 +1,5 @@
+appId: wbapp_J1HsonfXV3pLl9Pzqydxlf
+name: 时光环廊3D照片墙
+localDir: D:\3DStagePhotoWall\build
+appType: web
+entryHtml: index.html

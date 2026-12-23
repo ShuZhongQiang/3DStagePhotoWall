@@ -51,15 +51,16 @@ export const sfxEnabled = (project) => project?.options?.sfx !== false
 export const GOODBYE = { name: '再见 · 钢琴配乐（整曲 / 电影）', src: 'goodbye-chorus' }
 export const isChorus = (project) => project?.music?.src === GOODBYE.src
 // Both presets wait for the explosion in film mode. The music box follows
-// video time; the chorus track starts at its very first note at the burst.
+// video time; the dedicated film track starts with the first verse at the burst.
 export const bgmGated = (project) => project?.music?.src === 'piano' || isChorus(project)
 export function bgmTiming(project, duration, time, bufferDuration, film = true) {
   const entry = film && bgmGated(project) ? BEATS.bgm * duration / 15 : 0
   const delay = Math.max(0, entry - time)
   const sourceTime = time + delay - (film && isChorus(project) ? entry : 0)
-  // The start slider adjusts the film cue only for this preset; album
-  // playback always follows the full arrangement from its own opening.
-  const start = !film && isChorus(project) ? 0 : (project.options.start || 0)
+  // The dedicated arrangement opens with the musical hook on the explosion;
+  // ignore legacy slider values so existing projects cannot skip that phrase.
+  // Album mode still plays its own full arrangement from the beginning.
+  const start = isChorus(project) ? 0 : (project.options.start || 0)
   const offset = ((sourceTime + start) % bufferDuration + bufferDuration) % bufferDuration
   return { entry, delay, offset, fade: isChorus(project) ? 0.012 : 0.06 }
 }
@@ -67,7 +68,7 @@ export const soundtrackGain = (project) => isChorus(project) ? 0.86 : 1
 export function sfxCueGain(project, cue) {
   // Keep the opening intact, but let the piano lead after the burst.
   if (!isChorus(project)) return cue.gain
-  if (cue.cue === 'boom') return cue.gain * 0.72
+  if (cue.cue === 'boom') return cue.gain * 0.60
   if (cue.cue === 'snap') return cue.gain * 0.47
   if (cue.cue === 'shimmer') return cue.gain * 0.62
   return cue.gain

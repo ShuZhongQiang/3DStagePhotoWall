@@ -101,6 +101,7 @@ function syncControls() {
     playing,
     project: { options: o },
   } = app
+  document.body.dataset.mode = mode
   for (const b of $$('[data-mode]')) b.setAttribute('aria-pressed', b.dataset.mode === mode)
   const film = mode === 'film'
   $('#loop').hidden = seek.parentNode.hidden = !film

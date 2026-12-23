@@ -1,10 +1,11 @@
 
 import { writeFileSync, mkdirSync, readFileSync } from 'node:fs'
 import { dirname } from 'node:path'
+import { createPiano, warmMaster } from './grand-piano.mjs'
 
 // Personal playback arrangement of the user's provided 56-bar piano score.
 // Film mode uses its existing separately mastered chorus asset.
-// All audio synthesized; no commercial recording or sample pack is used.
+// Yamaha C5 sampled piano; no commercial recording is used.
 const rate = 44100
 const beat = 60 / 68
 const bars = []
@@ -89,27 +90,7 @@ function stereo(at,len,pan,fn) {
   const l=Math.cos((pan+1)*Math.PI/4), r=Math.sin((pan+1)*Math.PI/4)
   for(let i=0;i<end;i++){const sample=fn(i/rate,i); left[start+i]+=sample*l;right[start+i]+=sample*r}
 }
-// Several slightly inharmonic partials and two beating strings, with a
-// brighter, rapid hammer transient and register-dependent decay.
-function piano(at,midi,hold,amp,pan=0){
-  const f=hz(midi), decay=1.8-Math.min(.9,(midi-43)*.014), vel=amp
-  const phases=Array.from({length:8},()=>rnd()*0.6)
-  const amps=[1,.44,.22,.13,.085,.056,.035,.025]
-  const duration=Math.min(hold+.95,2.6)
-  const stiffness=.00020+(midi-44)**2*.00000018
-  const partials=amps.map((a,k)=>({a:a*(1+vel*.8*(k/7)),w:TAU*f*(k+1)*Math.sqrt(1+stiffness*(k+1)**2),d:1/(decay/(1+k*.36))}))
-  stereo(at,duration,pan,(t)=>{
-    const release=Math.exp(-Math.max(0,t-hold)*5.4)
-    const attack=1-Math.exp(-t*440)
-    let v=0
-    for(let k=0;k<partials.length;k++){
-      const {a,w,d}=partials[k], phase=phases[k]
-      if(w>TAU*rate/2)continue
-      v+=a*Math.exp(-t*d)*(Math.sin(w*t+phase)*.66+Math.sin(w*(1+(.0008+k*.00010))*t+phase+.16)*.34)
-    }
-    return vel*attack*release*(v*.68+(rnd()-.5)*Math.exp(-t*125)*.042)
-  })
-}
+const piano = createPiano({ left, right, rate })
 function pad(at,midi,len,amp,pan) {
   const f=hz(midi), phase=rnd()*TAU
   stereo(at,len+.52,pan,t=>{
@@ -151,10 +132,15 @@ for(let bar=0;bar<bars.length;bar++){
     if(pos<0||pos>15||units<=0||units+pos>16.001)throw Error('Bad duration in bar '+(bar+1))
     const t=start+pos*b/4
     const emphasis=(pos%4===0?1.08:pos%2===0?1:.91)*(0.965+.07*rnd())
-    const hold=units*b/4*(quiet?.84:1.04)+.075
-    const level=(quiet?.100:.133)*shape*emphasis
-    piano(t,note,hold,level, -.04+(note-74)*.005)
-    if(lower!==null)piano(t+.009,lower,hold+.10,level*.48,.10)
+    const hold=units*b/4*(quiet?.90:1.02)+.12
+    const level=(quiet?.102:.142)*shape*emphasis
+    // Revoice the high refrain and final phrase an octave lower,
+    // while keeping the original melodic shape and note timing.
+    const highPhrase=(bar>=10&&bar<18)||(bar>=26&&bar<42)||(bar>=46&&bar<56)
+    const lead=note-(highPhrase?12:0)
+    piano(t,lead,hold,level,-.025+(lead-65)*.006)
+    if(lower!==null){const support=lower>=lead?lower-12:lower;if(support!==lead)piano(t+.008,support,hold+.12,level*.36,.12)}
+    if(highPhrase&&energetic&&(pos===0||pos===2||pos===8||pos===9))piano(t+.012,note,hold*.83,level*.20,.15)
   }
   // The left hand is revoiced for a quieter, continuous desktop soundtrack:
   // sparse intro, broken chords in the verse, flowing arpeggios in the refrain.
@@ -165,9 +151,9 @@ for(let bar=0;bar<bars.length;bar++){
     if(bar===55)keys=[43,50,55,59]
     const at=start+half*2*b
     const root=keys[0]
-    piano(at,root,1.78*b,.071*shape,-.27)
+    piano(at,root,1.84*b,.088*shape,-.21)
     if(quiet){
-      if(bar!==55)piano(at+.75*b,keys[1]+12,1.10*b,.028*shape,-.21)
+      if(bar!==55){piano(at+.75*b,keys[1]+12,1.10*b,.034*shape,-.17);piano(at+.018,keys[2],1.15*b,.025*shape,.02)}
     }else{
       const slots=energetic?8:4
       const arp=half%2?arpB:arpA
@@ -175,10 +161,12 @@ for(let bar=0;bar<bars.length;bar++){
         const idx=arp[Math.floor(j*(8/slots))]
         let key=keys[idx]
         if(idx===1&&j>=4)key+=12
-        piano(at+j*2*b/slots,key,.46*b,.041*shape*(j%2?.88:1),-.30+(key-48)*.009)
+        piano(at+j*2*b/slots,key,.49*b,.052*shape*(j%2?.88:1),-.22+(key-48)*.007)
       }
       // A restrained warm pad; no drums in album mode.
       if(energetic||bar>=10&&bar<18){
+        piano(at+.018,keys[2],1.50*b,.033*shape,-.09)
+        piano(at+.032,keys[3],1.50*b,.027*shape,.11)
         for(let i=1;i<keys.length;i++)pad(at,keys[i]+12,1.95*b,.009*shape,[-.32,.32,-.5,.5][i])
       }
     }
@@ -187,14 +175,7 @@ for(let bar=0;bar<bars.length;bar++){
 }
 // Allow the closing chord to decay; the slight head/tail margins avoid a
 // click when a long-running frame loops back to the opening.
-const delays=[[.043,.13],[.071,.115],[.113,.09],[.173,.071],[.239,.047],[.31,.026]]
-for(const [d,g] of delays){
-  const offset=Math.floor(d*rate)
-  for(let i=n-1;i>=offset;i--){const a=left[i-offset],b=right[i-offset];left[i]+=(a*.32+b*.68)*g;right[i]+=(b*.32+a*.68)*g}
-}
-let peak=0
-for(let i=0;i<n;i++)peak=Math.max(peak,Math.abs(left[i]),Math.abs(right[i]))
-const factor=.78/peak
+const { factor, peak, rms } = warmMaster(left, right, rate, { film: false })
 const wav=Buffer.alloc(44+n*4)
 wav.write('RIFF',0);wav.writeUInt32LE(wav.length-8,4);wav.write('WAVEfmt ',8);wav.writeUInt32LE(16,16);wav.writeUInt16LE(1,20);wav.writeUInt16LE(2,22);wav.writeUInt32LE(rate,24);wav.writeUInt32LE(rate*4,28);wav.writeUInt16LE(4,32);wav.writeUInt16LE(16,34);wav.write('data',36);wav.writeUInt32LE(n*4,40)
 for(let i=0;i<n;i++){

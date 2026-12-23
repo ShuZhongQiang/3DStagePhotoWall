@@ -50,6 +50,7 @@ function offlineViewer() {
         read('node_modules/mediabunny/LICENSE'),
         'Opening & landing SFX | src/sfx (original procedural synthesis)',
         read('src/sfx/CREDITS.md'),
+        read('src/music/CREDITS.md'),
       ]
       this.emitFile({ type: 'asset', fileName: 'THIRD-PARTY-NOTICES.txt', source: notices.join('\n\n') })
       const core = files.filter((name) => !/onnx|ort-|matte|encoder|mediabunny|\.wasm/.test(name))

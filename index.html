@@ -9,7 +9,7 @@
     <link rel="icon" href="./src/orbit.svg" />
     <link rel="stylesheet" href="./src/style.css" />
   </head>
-  <body>
+  <body data-mode="film">
     <main id="stage" aria-label="3D 照片墙">
       <canvas id="screen" aria-label="照片舞台，拖动旋转，点击照片放大"></canvas>
       <div id="curtain" aria-hidden="true"></div>
@@ -27,11 +27,11 @@
         <button id="fullscreen" class="icon-btn glass" title="沉浸全屏 (F)" aria-label="沉浸全屏">
           <i data-icon="expand"></i>
         </button>
-        <button data-open="export" class="primary"><i data-icon="download"></i>导出视频</button>
+        <button data-open="export" class="primary" aria-label="导出视频" title="导出视频"><i data-icon="download"></i>导出视频</button>
       </div>
     </header>
     <footer class="chrome">
-      <button class="manage glass" data-open="photos">
+      <button class="manage glass" data-open="photos" aria-label="照片管理" title="照片管理">
         <span id="stack"></span>
         <span class="text-pair"><b>照片管理</b><small id="count"></small></span>
         <i data-icon="up"></i>
@@ -52,9 +52,9 @@
         <span id="hint" hidden></span>
       </div>
       <div class="glass tools">
-        <button data-open="music"><i data-icon="music"></i>音乐</button>
+        <button data-open="music" aria-label="背景音乐" title="背景音乐"><i data-icon="music"></i>音乐</button>
         <span></span>
-        <button data-open="settings"><i data-icon="tune"></i>调节</button>
+        <button data-open="settings" aria-label="舞台调节" title="舞台调节"><i data-icon="tune"></i>调节</button>
       </div>
     </footer>
     <button id="leave" class="glass icon-btn" title="退出沉浸播放" aria-label="退出沉浸播放" hidden>

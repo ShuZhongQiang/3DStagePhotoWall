@@ -45,6 +45,7 @@ export const timeText = (sec) =>
 export const progress = (el) =>
   el.style.setProperty('--value', ((+el.value - el.min) / (el.max - el.min)) * 100 + '%')
 export function applyTheme(palette) {
+  document.documentElement.dataset.theme = palette.id
   const style = document.documentElement.style
   // Drop theme-only overrides (e.g. daylight's --stage-ink) before applying the next palette.
   for (let i = style.length - 1; i >= 0; i--) {

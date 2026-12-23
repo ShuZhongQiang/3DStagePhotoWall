@@ -5,7 +5,7 @@ import { BEATS, SFX, marqueeIndices, GOODBYE, bgmTiming, sfxCueGain } from '../s
 import { defaults as options } from '../src/options.mjs'
 import { embedAlbum } from '../src/portable.mjs'
 
-test('Chorus starts at the explosion for both durations and seeks stay in sync', () => {
+test('The first verse starts at the explosion for both durations and seeks stay in sync', () => {
   for (const duration of [15, 30]) {
     const p = { music: GOODBYE, options: { start: 0 } }
     const entry = duration / 4
@@ -15,7 +15,8 @@ test('Chorus starts at the explosion for both durations and seeks stay in sync',
     const albumLength = 200.6
     assert.equal(bgmTiming(p, duration, 1, albumLength, false).offset, 1)
     const shifted = { ...p, options: { start: 3 } }
-    assert.equal(bgmTiming(shifted, duration, entry, 22.5).offset, 3)
+    assert.equal(bgmTiming(shifted, duration, entry, 22.5).offset, 0)
+    assert.equal(bgmTiming(shifted, duration, entry + 2, 22.5).offset, 2)
     assert.equal(bgmTiming(shifted, duration, 0, albumLength, false).offset, 0)
     assert.ok(Math.abs(bgmTiming(shifted, duration, albumLength + 9.5, albumLength, false).offset - 9.5) < 1e-7)
     assert.equal(bgmTiming({ music: { src: 'piano' }, options: { start: 0 } }, duration, 0, 15).offset, entry)

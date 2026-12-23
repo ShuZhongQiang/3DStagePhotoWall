@@ -104,7 +104,7 @@ export class Sound {
     }
     const ctx = this.audio()
     if (music.src === GOODBYE.src) {
-      // Two independent masters: short, tightly synchronized film chorus;
+      // Two independent masters: short, tightly synchronized first-verse film master;
       // longer, gentle piano arrangement for continuous album playback.
       const url = film ? GOODBYE_URL : GOODBYE_ALBUM_URL
       this.goodbyeBuffers ||= new Map()
@@ -366,9 +366,9 @@ export function musicPanel({ app, submit, range, refresh, body }) {
     .then((buffer) => {
       if (!mix.isConnected) return
       const volume = range('volume', '音量', 0, 1, 0.01)
-      const start = range(
+      const start = isChorus(p) ? null : range(
         'start',
-        isChorus(p) ? '电影副歌起点' : '音乐起点',
+        '音乐起点',
         0,
         Math.max(0.05, buffer.duration - 0.1),
         0.05,
@@ -378,16 +378,19 @@ export function musicPanel({ app, submit, range, refresh, body }) {
         const entry = (o.duration * BEATS.bgm) / 15
         const timing = bgmTiming(p, o.duration, entry, buffer.duration)
         $('#sync-point').textContent = isChorus(p)
-          ? `相册模式自动循环整曲（约 3 分 20 秒）；电影模式在第 ${entry.toFixed(2)} 秒切入副歌。电影起点为 ${timing.offset.toFixed(2)} 秒，建议保持 0。`
+          ? `相册模式自动循环整曲（约 3 分 20 秒）；电影模式在第 ${entry.toFixed(2)} 秒直接切入主歌第一句，跳过前奏。`
           : `电影爆炸点 ${entry.toFixed(2)} 秒对应音乐第 ${timing.offset.toFixed(2)} 秒。移动滑块可调整起点，短音频会循环。`
       }
       marker()
       volume.addEventListener('input', () => {
         if (sound.gain) sound.gain.gain.value = o.volume * soundtrackGain(p)
       })
-      start.addEventListener('input', marker)
-      start.onchange = () => app.syncAudio()
-      mix.append(volume, start)
+      mix.append(volume)
+      if (start) {
+        start.addEventListener('input', marker)
+        start.onchange = () => app.syncAudio()
+        mix.append(start)
+      }
     })
     .catch(() => say('无法打开音乐'))
 }

@@ -8,6 +8,7 @@ async function start() {
     nav = document.querySelector('nav'),
     clock = document.querySelector('time')
   const palette = paletteById(options.theme)
+  document.documentElement.dataset.theme = palette.id
   for (const [key, value] of Object.entries(palette.css))
     document.documentElement.style.setProperty(key, value)
   const view = new Stage(canvas)
