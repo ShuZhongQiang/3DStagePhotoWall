@@ -1,7 +1,7 @@
 // Qyin Liquid Glass 3.0.0 (MIT), project-local balanced integration.
 // The stage is a WebGL final framebuffer; never read it after presentation or
-// capture successive screenshots. Browser backdrop-filter reads the actual
-// live composited scene, while Qyin supplies the layered optics and springs.
+// capture successive screenshots. Qyin supplies layered clear optics and springs
+// over the live composited scene, with no extra backdrop blur pass.
 import './vendor/qyin-glass/core.js'
 import './vendor/qyin-glass/surface.js'
 import './vendor/qyin-glass/button.js'
@@ -25,12 +25,13 @@ export function initLiquidGlass({ standalone = false } = {}) {
     bindings.get(el)?.destroy()
     bindings.delete(el)
   }
-  const surface = { material: .70, reflection: 'soft', shine: .90, opacity: .78,
-    clarity: .25, smoothing: .50, interactive: false, glint: false }
-  // Workbench schema 3: the approved transparent crystal material for all action buttons.
-  const crystal = { material: 0, reflection: 'subtle', shine: .82, opacity: .38,
-    clarity: .94, frost: 0, contentMotion: 'subtle', isolatePress: true, nesting: 'through',
-    stretch: .72, elasticity: .75 }
+  // One Workbench schema-3 material for every glass lens, including the
+  // surface behind the buttons. Different gestures do not imply different glass.
+  const material = { material: 0, opacity: .38, clarity: .94, reflection: 'subtle', frost: 0 }
+  const surface = { ...material, shine: .82, smoothing: .50,
+    interactive: false, glint: false, nesting: 'through' }
+  const crystal = { ...material, shine: .82, contentMotion: 'subtle',
+    isolatePress: true, nesting: 'through', stretch: .72, elasticity: .75 }
   const nav = document.querySelector('nav')
   const footer = document.querySelector('footer.chrome')
   const groups = [...document.querySelectorAll('footer .player,footer .tools')]
@@ -38,7 +39,7 @@ export function initLiquidGlass({ standalone = false } = {}) {
   const selected = () => [...nav.querySelectorAll('[data-mode]')].findIndex(b => b.getAttribute('aria-pressed') === 'true')
   function theme() {
     q.configure({ theme: document.documentElement.dataset.theme === 'daylight' ? 'light' : 'dark',
-      quality: 'auto', backdrop: null, reflection: 'soft', damping: 1.08,
+      quality: 'auto', backdrop: null, ...material, damping: 1.08,
       release: .9, follow: .9, shine: .85 })
   }
   function syncButtons() {
@@ -81,7 +82,9 @@ export function initLiquidGlass({ standalone = false } = {}) {
         unbind(footer)
         groups.forEach(el => bind(el, 'surface', surface))
       }
-      if (panel) bind(panel, 'surface', { ...surface, material: .94, clarity: .06, shine: .58, opacity: .85 })
+      if (panel) bind(panel, 'surface', surface)
+      bind(document.getElementById('lightbox'), 'surface', surface)
+      bind(document.getElementById('toast'), 'surface', surface)
     }
     syncButtons()
     q.refresh()

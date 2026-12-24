@@ -1,101 +1,40 @@
-/* Local material mapping for the Qyin 3.0 runtime. The vendor source is
-   unchanged; original geometry, buttons, timeline and dialog remain native. */
+/* Qyin 3.0: crystal on EVERY glass lens. The host only supplies layout,
+   content and hit areas. A second host fill/blur/highlight would turn the
+   same schema-3 material into a milky white slab. */
 :root.liquid-glass {
-  --lg-tint: rgba(23, 23, 27, .30);
-  --lg-panel: rgba(25, 26, 31, .76);
-  --lg-edge: rgba(255,255,255,.24);
-  --lg-highlight: rgba(255,255,255,.30);
-  --lg-glint: rgba(255,255,255,.20);
-  --lg-active: rgba(239,244,251,.22);
-  --lg-active-low: rgba(191,207,229,.08);
-  --lg-active-ink: #fbfbfd;
-  --lg-primary: rgba(230,240,255,.08);
+  --lg-edge: rgba(231,235,242,.24);
+  --lg-state: #a7c7ff;
   --lg-primary-ink: #fff;
-  --lg-blur: blur(18px) saturate(145%);
+  --lg-thumb: rgba(215,228,246,.19);
+  --lg-track: rgba(198,212,231,.16);
+  --lg-progress: rgba(167,199,255,.85);
+  --lg-panel-ink: rgba(10,11,15,.58);
+  --lg-text-shadow: 0 1px 3px rgba(0,0,0,.7);
 }
 :root.liquid-glass[data-theme='daylight'] {
-  --lg-tint: rgba(250,250,252,.30);
-  --lg-panel: rgba(249,249,252,.81);
-  --lg-edge: rgba(255,255,255,.76);
-  --lg-highlight: rgba(255,255,255,.90);
-  --lg-glint: rgba(255,255,255,.35);
-  --lg-active: rgba(255,255,255,.72);
-  --lg-active-low: rgba(245,249,255,.18);
-  --lg-active-ink: #171c24;
-  --lg-primary: rgba(250,252,255,.28);
+  --lg-edge: rgba(63,60,57,.28);
+  --lg-state: #235b9f;
   --lg-primary-ink: #20242c;
+  --lg-thumb: rgba(37,47,60,.19);
+  --lg-track: rgba(33,39,52,.15);
+  --lg-progress: rgba(37,99,184,.76);
 }
 
-.liquid-glass :is(.glass.qg-host, footer.qg-host, nav.qg-host) {
-  background: var(--lg-tint);
-  border-color: var(--lg-edge);
-  backdrop-filter: var(--lg-blur);
-  -webkit-backdrop-filter: var(--lg-blur);
-  box-shadow: inset 0 1px 0 var(--lg-highlight), 0 7px 25px rgba(0,0,0,.20);
+/* All chrome shells (desktop groups, mobile dock, navbar and single HTML
+   viewer) have no stationary material of their own. Keep border geometry. */
+.liquid-glass :is(.glass.qg-host,footer.qg-host,nav.qg-host,#toast.qg-host) {
+  background: transparent;
+  border-color: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: none;
 }
-/* Browser compositor supplies the moving backdrop; Qyin's lens adds light,
-   edge highlights and spring geometry without another expensive blur pass. */
+
+/* All kinds share the exact same live Qyin variables and the thin vendor
+   refraction rim. A transparent stage has no second screenshot/blur pass. */
 .liquid-glass .qg-host > .qg-lens:not(.qg-rendered) {
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
-}
-.liquid-glass .qg-host > :is(.qg-base,.qg-panel):not(.qg-rendered) {
-  background:
-    linear-gradient(155deg, rgba(255,255,255,.13), transparent 39%,
-      rgba(0,0,0,.06) 72%, rgba(255,255,255,.05));
-  box-shadow: inset 0 1px 5px rgba(255,255,255,.09), inset 0 -2px 4px rgba(0,0,0,.12);
-}
-.liquid-glass nav.qg-tabs button,
-.liquid-glass nav.qg-tabs button[aria-pressed='true'],
-.liquid-glass nav.qg-tabs button[aria-pressed='true']:hover {
-  background: transparent;
-  box-shadow: none;
-  color: var(--ui-ink);
-  transform: none;
-}
-.liquid-glass nav.qg-tabs button[aria-pressed='true'] { color: var(--lg-active-ink); font-weight:650 }
-.liquid-glass #panel.qg-surface {
-  background: var(--lg-panel);
-  border-color: var(--lg-edge);
-  backdrop-filter: blur(28px) saturate(135%);
-  -webkit-backdrop-filter: blur(28px) saturate(135%);
-}
-.liquid-glass #panel.qg-surface > .qg-lens {
-  position: absolute; pointer-events: none;
-}
-.liquid-glass nav.qg-surface button[aria-pressed='true'] {
-  background:var(--lg-active); color:var(--lg-active-ink);
-}
-@media(max-width:780px) and (min-height:551px) {
-  .liquid-glass footer.qg-surface .glass {
-    background: transparent; border:0; box-shadow:none;
-    backdrop-filter:none; -webkit-backdrop-filter:none;
-  }
-}
-@media(prefers-reduced-transparency:reduce),(prefers-contrast:more),(forced-colors:active) {
-  .liquid-glass :is(.glass,footer.chrome,nav,#panel) {
-    background:var(--ui-solid,#292a30); backdrop-filter:none;-webkit-backdrop-filter:none;
-  }
-}
-/* The approved Workbench music/play recipe is now shared by every button
-   lens, including the moving segmented-navigation pill. No opaque host
-   painting or second blur competes with the Qyin glass. */
-.liquid-glass button.qg-button:not(:disabled) {
-  background: transparent !important;
-  border-color: transparent;
-  box-shadow: none !important;
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-  transform: none;
-}
-.liquid-glass :is(button.primary,#play).qg-button:not(:disabled) {
-  color: var(--lg-primary-ink);
-}
-.liquid-glass #body button.primary.qg-button:not(:disabled) {
-  color: var(--ui-ink);
-  border: 1px solid var(--ui-line);
-}
-.liquid-glass :is(button.qg-button > .qg-lens,nav.qg-tabs .qg-pill):not(.qg-rendered) {
   background:
     radial-gradient(ellipse at var(--qg-hotx) var(--qg-hoty),
       rgb(255 255 255 / calc(.35 * var(--qg-heat))), transparent 70%),
@@ -106,18 +45,74 @@
   box-shadow: inset 0 1px 2px rgb(255 255 255 / calc(.20 * var(--qg-shine))),
     0 3px 10px rgb(0 0 0 / calc(.18 * var(--qg-mask)));
 }
-.liquid-glass nav.qg-tabs button { font-weight: 600 }
-.liquid-glass nav.qg-tabs button:not([aria-pressed='true']) { color: var(--ui-muted) }
-.liquid-glass nav.qg-tabs button[aria-pressed='true'] { color:var(--ui-accent); font-weight:600 }
-.liquid-glass nav.qg-tabs .qg-pill:not(.qg-rendered) {
-  /* State distinction is separate from material: a restrained hairline
-     follows the moving lens, rather than a stationary selected fill. */
-  outline: 1px solid var(--lg-edge);
-  outline-offset: -1px;
+.liquid-glass nav.qg-tabs button,
+.liquid-glass nav.qg-tabs button[aria-pressed='true'],
+.liquid-glass nav.qg-tabs button[aria-pressed='true']:hover {
+  background: transparent; box-shadow: none; transform: none; font-weight:600;
+  color: var(--ui-muted);
 }
-.liquid-glass #body button.qg-button:not(:disabled) {
-  border-color:var(--ui-line);
+.liquid-glass nav.qg-tabs button[aria-pressed='true'] { color:var(--lg-state) }
+/* The Qyin lens provides the one edge only: no extra outline selected pill. */
+.liquid-glass nav.qg-tabs .qg-pill:not(.qg-rendered) { outline: none }
+
+/* A modal needs a contrast guard under readable text, not a second shiny
+   material. Use neutral translucent ink; the photos remain recognizable
+   and the actual Qyin lens is the same 81%-transparent unblurred crystal. */
+.liquid-glass #panel.qg-surface,
+.liquid-glass #lightbox.qg-surface {
+  background: var(--lg-panel-ink);
+  border-color: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: none;
+  --ui-ink: #f7f8fa;
+  --ui-muted: #d5d9e0;
+  --ui-subtle: #bfc5cf;
+  --ui-accent: #a7c7ff;
+  --ui-accent-edge: rgba(167,199,255,.65);
+  --ui-accent-fill: rgba(167,199,255,.13);
+  --ui-line: rgba(235,240,248,.15);
+  --lg-state: #a7c7ff;
+  --lg-primary-ink: #fff;
+  --lg-thumb: rgba(215,228,246,.19);
+  --lg-track: rgba(198,212,231,.16);
+  --lg-progress: rgba(167,199,255,.85);
+  color: var(--ui-ink);
+  text-shadow: var(--lg-text-shadow);
 }
+.liquid-glass #panel::backdrop,
+.liquid-glass #lightbox::backdrop {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  background: rgba(0,0,0,.28);
+}
+.liquid-glass #panel[data-tab='settings']::backdrop { background: rgba(0,0,0,.12) }
+/* The lower dock is inert during a modal; do not let its text show through
+   the clear sheet and collide with the settings/music/export contents. */
+.liquid-glass body:has(#panel[open]) footer.chrome,
+.liquid-glass body:has(#lightbox[open]) footer.chrome {
+  opacity:0; visibility:hidden; pointer-events:none;
+}
+.liquid-glass #toast.qg-surface {
+  background: rgba(10,11,15,.30);
+  color: #fff; text-shadow: var(--lg-text-shadow);
+}
+.liquid-glass :is(#panel,#lightbox,#toast).qg-surface > .qg-lens { pointer-events: none }
+
+/* One material for all ordinary buttons, including disabled states. */
+.liquid-glass button.qg-button {
+  background: transparent !important;
+  border-color: transparent;
+  box-shadow: none !important;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  transform: none;
+}
+.liquid-glass :is(button.primary,#play).qg-button:not(:disabled) { color: var(--lg-primary-ink) }
+.liquid-glass #body button.primary.qg-button:not(:disabled) {
+  color: var(--ui-ink); border: 1px solid var(--ui-line);
+}
+.liquid-glass #body button.qg-button:not(:disabled) { border-color:var(--ui-line) }
 .liquid-glass #body button.qg-button[aria-pressed='true']:not(:disabled),
 .liquid-glass #loop.qg-button[aria-pressed='true']:not(:disabled) {
   color:var(--ui-accent); border-color:var(--ui-accent-edge);
@@ -126,4 +121,35 @@
 .liquid-glass #body .thumb { border-color:var(--lg-edge) }
 .liquid-glass #body .thumb[aria-pressed='true'] { outline:2px solid var(--ui-accent) }
 .liquid-glass .format.qg-button::before { flex-shrink:0 }
-.liquid-glass nav.qg-surface button.qg-button[aria-pressed='true'] { font-weight:650; text-decoration:underline; text-underline-offset:4px }
+.liquid-glass nav.qg-surface button.qg-button[aria-pressed='true'] {
+  color:var(--lg-state); font-weight:650; text-decoration:underline; text-underline-offset:4px;
+}
+
+/* Native ranges and toggles keep the original pointer/keyboard interaction,
+   but their handles are clear crystal instead of opaque white plastic. */
+.liquid-glass input[type='range'], .liquid-glass #seek {
+  background-image: linear-gradient(90deg,var(--lg-progress) 0%,var(--lg-progress) var(--value),var(--lg-track) var(--value));
+}
+.liquid-glass input[type='range']::-webkit-slider-thumb {
+  background:var(--lg-thumb); border:1px solid var(--lg-edge);
+  box-shadow:0 1px 4px rgba(0,0,0,.17),inset 0 1px 1px rgba(255,255,255,.12);
+}
+.liquid-glass input[type='range']::-moz-range-thumb {
+  box-sizing:border-box; background:var(--lg-thumb); border:1px solid var(--lg-edge);
+  box-shadow:0 1px 4px rgba(0,0,0,.17),inset 0 1px 1px rgba(255,255,255,.12);
+}
+.liquid-glass .switch input { background: var(--lg-track); border: 1px solid var(--lg-edge) }
+.liquid-glass .switch input:checked { background: rgba(167,199,255,.24); border-color: var(--ui-accent-edge) }
+.liquid-glass .switch input::before {
+  background:var(--lg-thumb); border:1px solid var(--lg-edge); box-sizing:border-box;
+  box-shadow:0 1px 4px rgba(0,0,0,.14); margin:2px;
+}
+.liquid-glass .switch input:checked::before { transform:translateX(19px); border-color:var(--ui-accent-edge) }
+@media(max-width:780px) and (min-height:551px) {
+  .liquid-glass footer.qg-surface .glass {
+    background: transparent; border:0; box-shadow:none;
+    backdrop-filter:none; -webkit-backdrop-filter:none;
+  }
+}
+/* Accessibility preferences keep the existing opaque high contrast mode.
+   JS unmounts Qyin and removes .liquid-glass in those modes. */
