@@ -14,10 +14,11 @@ import {
   burstDust,
   singularity,
   galleryBackdrop, galleryShade, galleryFloor, galleryPlatform, contactShadow, blackBoxFloor,
+  cinemaBeam, cinemaBloom,
 } from './light.mjs'
 import { sequence, heroSize, clamp, wall, inside, createWallCache, marqueeMotion, galleryLayout } from './animation.mjs'
 import { BEATS, SNAP_CUES, marqueeIndices } from './cues.mjs'
-import { paletteById } from './palettes.mjs'
+import { paletteById, stagePalette } from './palettes.mjs'
 
 const random = seedRandom(8760)
 const sparks = Array.from({ length: 164 }, () => [random(), random(), random(), random()])
@@ -46,12 +47,13 @@ export class Stage {
     this.look = 'darkroom'
     this.setTheme('darkroom')
   }
-  // Switch the settled scene between the warm photo ring and the quiet gallery.
-  // Only the print materials change; the opening keeps its own palette.
+  // Switch between the cinematic photo ring and the original exhibition.
+  // Scenery and print materials use the selected look, not a shared recolor.
   setLook(look) {
     const next = look === 'gallery' ? 'gallery' : 'darkroom'
     if (this.look === next) return
     this.look = next
+    this.buildScenery()
     if (this.images) this.buildPrints()
   }
   resetMotion() {
@@ -65,32 +67,41 @@ export class Stage {
     const next = paletteById(id)
     if (this.palette?.id === next.id) return
     this.palette = next
-    this.glint = glint(next)
     this.buildScenery()
     this.buildPrints()
   }
   buildScenery() {
     if (!this.width) return
-    this.sky = backdrop(this.a, this.height, this.palette)
-    this.gloss = floorGloss(this.a, this.height, this.palette)
-    this.rings = platform(this.a, this.height, this.palette)
-    this.shade = vignette(this.a, this.palette)
+    const p = stagePalette(this.palette,this.look)
+    this.glint = glint(p)
+    this.flashTex = solid(p.cinematic?'#f4f7ff':'#fff4e4')
+    this.dimTex = solid(p.cinematic?'#04060b':'#050302')
+    this.sky = backdrop(this.a, this.height, p)
+    this.gloss = floorGloss(this.a, this.height, p)
+    this.rings = platform(this.a, this.height, p)
+    this.shade = vignette(this.a, p)
     this.gallerySky = galleryBackdrop(this.a, this.height, this.palette)
     this.galleryShade = galleryShade(this.a, this.palette)
     this.galleryFloor = galleryFloor(this.a, this.height, this.palette)
     this.plinth = galleryPlatform(this.a, this.height, this.palette)
-    this.blackFloor = blackBoxFloor(this.a, this.height, this.palette)
+    this.blackFloor = blackBoxFloor(this.a, this.height, p)
     this.contact = contactShadow()
-    this.dustTex = burstDust(this.palette)
-    this.coreTex = singularity(this.palette)
+    this.dustTex = burstDust(p)
+    this.coreTex = singularity(p)
+    if(p.cinematic && !this.beamBlue){
+      this.beamBlue=cinemaBeam('146,170,221')
+      this.beamViolet=cinemaBeam('171,155,207')
+      this.backlight=cinemaBloom('175,192,228')
+      this.mote=cinemaBloom('211,226,248')
+    }
   }
   buildPrints() {
     if (!this.images || !this.original) return
-    this.tiles = tiles(this.images, this.palette, this.look)
+    this.tiles = tiles(this.images, stagePalette(this.palette,this.look), this.look)
     // Soft, dimmed sheet for floor reflections only; cards stay crisp.
     this.tiles.reflect = soften(this.tiles.sheet, 3, 0.7, 0.84, 0.5)
-    this.blurred = softFill(this.original, this.palette)
-    this.photo = { ...picture(this.cutout || this.original, this.hasCut, this.palette, this.look), cut: this.hasCut }
+    this.blurred = softFill(this.original, stagePalette(this.palette,this.look))
+    this.photo = { ...picture(this.cutout || this.original, this.hasCut, stagePalette(this.palette,this.look), this.look), cut: this.hasCut }
     if (this.photo.cut) this.photo.reflect = soften(this.photo.image, 4, 0.76, 0.86, 0.5)
     this.frameIndex = undefined
   }
@@ -102,12 +113,12 @@ export class Stage {
     this.hasCut = !!cutout
     this.original = original
     if (fresh) {
-      this.tiles = tiles(images, this.palette, this.look)
+      this.tiles = tiles(images, stagePalette(this.palette,this.look), this.look)
       this.tiles.reflect = soften(this.tiles.sheet, 3, 0.7, 0.84, 0.5)
     }
     this.frameIndex = undefined
-    this.blurred = softFill(this.original, this.palette)
-    this.photo = { ...picture(cutout || this.original, this.hasCut, this.palette, this.look), cut: this.hasCut }
+    this.blurred = softFill(this.original, stagePalette(this.palette,this.look))
+    this.photo = { ...picture(cutout || this.original, this.hasCut, stagePalette(this.palette,this.look), this.look), cut: this.hasCut }
     if (this.photo.cut) this.photo.reflect = soften(this.photo.image, 4, 0.76, 0.86, 0.5)
   }
   resize(w, h) {
@@ -161,12 +172,43 @@ export class Stage {
     this.visible = []
     this.renderer.render(this.marqueeLayers(seq,a))
   }
+  // Deterministic slow light choreography, shared by live playback and export.
+  // Reduced motion freezes the shafts and motes at a single composition.
+  atmosphere(a, travel, glow, pulse, reduced) {
+    const t=reduced?0:travel
+    const strength=clamp(glow*(0.85+pulse*0.20))
+    const phase=t*0.16
+    const beam=(sx,sy,ex,ey,sw,ew)=>{
+      const dx=ex-sx,dy=ey-sy,len=Math.hypot(dx,dy)
+      const nx=dy/len,ny=-dx/len
+      return [[sx-nx*sw,sy-ny*sw,1],[sx+nx*sw,sy+ny*sw,1],
+        [ex+nx*ew,ey+ny*ew,1],[ex-nx*ew,ey-ny*ew,1]]
+    }
+    const beams=[
+      layer('atmosphere-blue',this.beamBlue,beam(a*(0.06+0.035*Math.sin(phase)),-0.20,a*(0.57+0.065*Math.sin(phase+0.6)),0.94,0.10,Math.min(a*0.67,0.82)),strength*0.53),
+      layer('atmosphere-violet',this.beamViolet,beam(a*(0.94+0.028*Math.cos(phase+0.7)),-0.16,a*(0.41+0.055*Math.cos(phase)),0.88,0.09,Math.min(a*0.57,0.72)),strength*0.40),
+    ]
+    const motes=[]
+    // Sparse, out-of-focus flecks: not a sparkling star field. Smooth sinusoidal
+    // drift avoids wraps, flicker and discontinuities while the wall rotates.
+    for(let i=0;i<52;i++){
+      const [u,v,k,z]=sparks[i]
+      const x=a*(u+0.017*Math.sin(t*(0.08+0.07*z)+i))
+      const y=0.09+0.71*v+0.022*Math.cos(t*(0.10+0.08*k)+i*2)
+      const r=0.0014+0.0048*k**3
+      const inLight=0.28+0.72*Math.exp(-((x/a-0.5)**2)/0.15)
+      motes.push({points:quad(x-r,y-r,r*2,r*2),alpha:strength*inLight*(0.13+0.28*z)})
+    }
+    const bloomWidth=Math.min(a*0.76,0.78)
+    return {beams,motes,bloom:layer('atmosphere-backlight',this.backlight,quad(a/2-bloomWidth/2,0.12,bloomWidth,0.62),strength*(0.27+0.16*pulse))}
+  }
   render(time, mode, options, reduced = false) {
     const { a, screen } = this
     // Keep the print materials in step with the saved option, including for
     // offline players and exports that build a stage from a stored project.
     if (options.look && options.look !== this.look) this.setLook(options.look)
     const gallery = this.look === 'gallery'
+    const cinematic = stagePalette(this.palette,this.look).cinematic === true
     const front = options.heroMode === 'front'
     const seq = sequence(time, mode, options, reduced)
     if (seq.marquee) return this.renderMarquee(seq, a)
@@ -177,7 +219,7 @@ export class Stage {
     if (index !== this.main) {
       if (this.frameIndex !== index) {
         this.frameIndex = index
-        this.framePhoto = picture(this.images[index], false, this.palette, this.look)
+        this.framePhoto = picture(this.images[index], false, stagePalette(this.palette,this.look), this.look)
       }
       photo = this.framePhoto
     }
@@ -187,7 +229,7 @@ export class Stage {
     this.visible = cells
     const mirrors = []
     // Both stages use matte surfaces; only a soft hint of the prints is visible.
-    const mirrorGain = gallery ? 0.18 : 0.22
+    const mirrorGain = gallery ? 0.18 : cinematic ? 0.16 : 0.22
     for (const cell of cells) {
       cell.rect = this.tiles.rects[cell.index]
       // The floor reflection belongs to the stage: same projected foot, but
@@ -253,18 +295,19 @@ export class Stage {
     // flickering; the waves and pulse are dropped entirely.
     const still = reduced ? 0 : travel
     const glow = options.glow * (reduced ? 0.92 : 0.92 + 0.13 * Math.sin(travel * 2) + pulse * 0.4)
+    const ambient = cinematic ? this.atmosphere(a,travel,options.glow,pulse,reduced) : null
     const rw = Math.min(0.355, a * 0.48)
     const dot = (x, y, rx, ry, b) =>
       lights.push({ points: quad(x - rx, y - ry, rx * 2, ry * 2), alpha: clamp(b * glow * open) })
-    for (let i = 0; effectLight > 0.003 && i < sparks.length; i++) {
+    for (let i = 0; effectLight > 0.003 && i < (cinematic ? 64 : sparks.length); i++) {
       const [x, y, s, v] = sparks[i]
       const phase = v * 28 + still * 0.8
       const r = 0.002 + 0.012 * s ** 3
       const px = x * a + Math.cos(phase * 0.5) * 0.018
       const py = 1 - ((y + still * (0.009 + v * 0.012)) % 1)
-      dot(px, py, r, r, effectLight * (0.5 + 0.42 * Math.sin(phase * 2.4)) * (0.26 + 0.71 * s))
+      dot(px, py, r, r, effectLight * (0.5 + 0.42 * Math.sin(phase * 2.4)) * (0.26 + 0.71 * s) * (cinematic ? 0.55 : 1))
     }
-    for (let i = 0; effectLight > 0.003 && i < 5; i++) {
+    for (let i = 0; !cinematic && effectLight > 0.003 && i < 5; i++) {
       const r = rw * [1, 0.77, 1.13, 0.51, 0.98][i],
         t2 = still * (0.68 + i * 0.28) + 3 * i
       const x = a * 0.5 + r * Math.cos(t2),
@@ -272,13 +315,13 @@ export class Stage {
       dot(x, y, 0.044, 0.044, 0.85 * effectLight)
       dot(x, y, 0.095, 0.004, effectLight)
     }
-    // Slow glints crawling across the polished floor; each snap adds a small
-    // landing shimmer along the bottom edge.
+    // The older palettes retain their landing shimmer. The cinematic default
+    // replaces these decorative floor glints with the broader atmospheric wash.
     const landPulse =
       film && !reduced && t >= BEATS.landStart && t < BEATS.landEnd + 0.15
         ? SNAP_CUES.reduce((sum, at) => sum + Math.exp(-(((t - at) / 0.055) ** 2)), 0)
         : 0
-    for (let i = 0; effectLight > 0.003 && i < 9; i++) {
+    for (let i = 0; !cinematic && effectLight > 0.003 && i < 9; i++) {
       const [sx, sy, sz, sv] = sparks[120 + i]
       const gx = ((sx + still * (0.012 + sz * 0.022)) % 1.08) * a
       const gy = 0.79 + sy * 0.16
@@ -295,7 +338,7 @@ export class Stage {
         const phase = (seq.t - beat) / 1.32
         if (phase < 0 || phase > 1) continue
         const distance = 1 - (1 - phase) ** 2
-        for (let i = 0; i < 95; i++) {
+        for (let i = 0; i < (cinematic ? 64 : 95); i++) {
           const [u, v, k] = sparks[i],
             angle = u * Math.PI * 2
           const dx = Math.cos(angle) * (0.21 + 0.6 * v) * a
@@ -304,7 +347,7 @@ export class Stage {
             cy = 0.53 + distance * dy
           const len = (1 - phase) * (0.04 + 0.08 * k)
           const strength = Math.sin(Math.PI * phase) * (0.35 + 0.6 * v) * gain
-          dot(cx, cy, 0.017, 0.017, strength)
+          dot(cx, cy, cinematic ? 0.012 : 0.017, cinematic ? 0.012 : 0.017, strength * (cinematic ? 0.66 : 1))
           const x1 = cx - dx * len,
             y1 = cy - dy * len
           const tx = -dy * 0.003,
@@ -316,10 +359,10 @@ export class Stage {
               [cx + tx, cy + ty, 1],
               [x1 + tx, y1 + ty, 1],
             ],
-            alpha: clamp(strength * glow),
+            alpha: clamp(strength * glow * (cinematic ? 0.72 : 1)),
           })
         }
-        dot(a * 0.5, 0.575, a * 0.86, 0.028, 0.5 * (1 - phase) * gain)
+        if (!cinematic) dot(a * 0.5, 0.575, a * 0.86, 0.028, 0.5 * (1 - phase) * gain)
       }
     }
     const hero = heroSize(a, photo, seq, options)
@@ -384,9 +427,11 @@ export class Stage {
         ]
       : [
           layer('night', this.sky, screen),
+          ...(ambient ? ambient.beams : []),
           ['ghost', this.tiles.sheet, ghosts],
           ['photos', this.tiles.sheet, cells],
           layer('shade', this.shade, screen, clamp(open)),
+          ...(ambient ? [ambient.bloom,['atmosphere-motes',this.mote,ambient.motes]] : []),
           layer('black-floor', this.blackFloor, screen, clamp(open * (0.42 + 0.58 * settled))),
           ['mirror', this.tiles.reflect, mirrors],
         ]
@@ -421,7 +466,7 @@ export class Stage {
           const size = 0.002+0.011*k
           const len = 0.014+0.10*v*(1-q)
           const dx=Math.cos(ang),dy=Math.sin(ang)
-          burstSparks.push({points:[[px-dx*len-dy*size,py-dy*len+dx*size,1],[px-dy*size,py+dx*size,1],[px+dy*size,py-dx*size,1],[px-dx*len+dy*size,py-dy*len-dx*size,1]],alpha:alpha*(0.44+0.52*k)})
+          burstSparks.push({points:[[px-dx*len-dy*size,py-dy*len+dx*size,1],[px-dy*size,py+dx*size,1],[px+dy*size,py-dx*size,1],[px-dx*len+dy*size,py-dy*len-dx*size,1]],alpha:alpha*(0.44+0.52*k)*(cinematic?0.78:1)})
         }
       }
       layers.push(['blast-dust',this.dustTex,burstCloud],['blast-sparks',this.glint,burstSparks])

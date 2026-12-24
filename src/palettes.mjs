@@ -4,9 +4,9 @@
 export const palettes = [
   {
     id: 'darkroom',
-    name: '暗房热浪',
-    note: '暖黑 · 朱红 · 琥珀',
-    swatch: ['#0c0705', '#ff4d2a', '#ffb347', '#f7eddb'],
+    name: '暗房冷光',
+    note: '炭黑 · 钢蓝 · 烟紫',
+    swatch: ['#090b11', '#879abb', '#9b91bb', '#eff1f3'],
     css: {
       '--ink': '#0c0705',
       '--ember': '#ff4d2a',
@@ -524,6 +524,43 @@ export const palettes = [
     filter: 'blur(19px) saturate(1.05) brightness(1.04) sepia(0.12)',
   },
 ]
+
+// The default darkroom gets a cinematic lighting/material pass without
+// recoloring the independent gallery look or the other selectable themes.
+const cinematic = {
+  ...palettes[0],
+  cinematic: true,
+  backdrop: {
+    base: '#090b11',
+    blend: 'lighter',
+    auras: [
+      [0.20, 0.23, 0.49, 0.72, '67,92,143', 0.39],
+      [0.83, 0.30, 0.55, 0.68, '100,84,137', 0.34],
+      [0.51, 0.54, 0.43, 0.58, '105,122,153', 0.31],
+      [0.50, 0.69, 0.53, 0.25, '57,74,107', 0.27],
+    ],
+    bokeh: { count: 0, colors: ['100,126,160','154,143,185'] },
+    dust: { count: [0,0], colors: ['210,222,240'], alpha: [0,0], flare: '220,230,255' },
+    grain: { rgb: '220,228,240', alpha: [0.006,0.014], dark: [0.008,0.020] },
+  },
+  glint: ['116,145,203','194,205,234','250,252,255'],
+  vignette: {
+    shade: '7,9,15',
+    stops: [[0,0.56],[0.08,0.18],[0.22,0.025],[0.54,0.015],[0.72,0.31],[0.84,0.70],[1,0.96]],
+    edge: '7,9,15', edgeAlpha: 0.24,
+    center: ['8,10,17',0.76], core: ['20,26,45',0.52],
+    back: [['123,151,201',0.20],['145,133,187',0.15]],
+  },
+  frame: {
+    paper:'#eff1f3', shadow:'rgba(0,0,0,.52)', edge:'rgba(255,255,255,.66)',
+    innerLine:'rgba(28,38,50,.14)', captionInk:'rgba(46,57,71,.30)',
+    captionDot:'#8b99af', outerShadow:'rgba(0,0,0,.56)',
+    cutShadow:'#98acd5cc', cutRim:'#e9eef9',
+  },
+  filter:'blur(19px) saturate(0.75) brightness(0.46)',
+}
+export const stagePalette = (palette, look) =>
+  look === 'darkroom' && palette.id === 'darkroom' ? cinematic : palette
 
 export const DEFAULT_PALETTE = palettes[0].id
 export const paletteById = (id) => palettes.find((p) => p.id === id) || palettes[0]

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { wall, sequence, heroSize, inside, marqueeMotion, galleryLayout } from '../src/animation.mjs'
 import { BEATS, SFX, marqueeIndices, GOODBYE, bgmTiming, sfxCueGain } from '../src/cues.mjs'
 import { defaults as options, LOOKS, HERO_MODES } from '../src/options.mjs'
+import { paletteById, stagePalette } from '../src/palettes.mjs'
 import { embedAlbum } from '../src/portable.mjs'
 
 test('The first verse starts at the explosion for both durations and seeks stay in sync', () => {
@@ -190,6 +191,21 @@ test('Cold open accelerates, alternates entry direction, hides hero and syncs bl
     assert.equal(s(BEATS.heroEnd).heroReveal,1)
     assert.equal(s(6).wave,0)
     assert.equal(sequence(0,'film',o,true).heroReveal,1)
+  }
+})
+
+test('The updated cinematic materials are isolated to the default darkroom look', () => {
+  const base = paletteById('darkroom')
+  const cinematic = stagePalette(base, 'darkroom')
+  assert.equal(cinematic.id, base.id)
+  assert.equal(cinematic.cinematic, true)
+  assert.notEqual(cinematic.backdrop.base, base.backdrop.base)
+  assert.notEqual(cinematic.frame.paper, base.frame.paper)
+  assert.equal(stagePalette(base, 'gallery'), base)
+  for (const id of ['bluehour','soda','sunset','daylight']) {
+    const p = paletteById(id)
+    assert.equal(stagePalette(p, 'darkroom'), p)
+    assert.equal(stagePalette(p, 'gallery'), p)
   }
 })
 

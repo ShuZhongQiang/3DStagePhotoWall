@@ -622,6 +622,34 @@ export function galleryPlatform(a,pixels,p) {
   return c.canvas
 }
 
+// Cached volumetric shafts: a very soft, widening cone with no hard edge.
+// The stage sweeps the two textured cones; no per-frame canvas filters or readback.
+export function cinemaBeam(rgb) {
+  const c = surface(256, 512)
+  const data = c.createImageData(256, 512)
+  const color = rgb.split(',').map(Number)
+  for (let y=0;y<512;y++) {
+    const v=y/511
+    const spread=0.07+0.36*v
+    const fade=Math.sin(Math.PI*v)**0.8 * (1-0.56*v)
+    for(let x=0;x<256;x++){
+      const u=(x/255-0.5)/spread
+      const edge=Math.exp(-2.5*u*u)*Math.max(0,1-Math.abs(x/127.5-1)**8)
+      const i=4*(y*256+x)
+      data.data[i]=color[0];data.data[i+1]=color[1];data.data[i+2]=color[2]
+      data.data[i+3]=Math.round(255*0.78*fade*edge)
+    }
+  }
+  c.putImageData(data,0,0)
+  return c.canvas
+}
+
+export function cinemaBloom(rgb) {
+  const c=surface(256,256)
+  aura(c,128,128,128,128,rgb,0.75)
+  return c.canvas
+}
+
 export function contactShadow() {
   const c=surface(128,128)
   aura(c,64,64,64,64,'0,0,0',.95)
@@ -652,12 +680,12 @@ export function blackBoxFloor(a, pixels, p) {
   // Neutral softbox light spills onto the floor, rather than illuminating
   // an outlined shape. The broad penumbra has no visible perimeter.
   const spread=Math.min(a*0.76,0.85)
-  const warm=daylight ? '243,234,220' : p.id==='darkroom' ? '154,143,130' : '140,145,154'
-  aura(c,a/2,foot+0.045,spread,0.175,warm,0.23)
-  aura(c,a/2,foot-0.012,spread*0.72,0.091,'193,187,177',0.095)
+  const warm=daylight ? '243,234,220' : p.cinematic ? '130,150,182' : p.id==='darkroom' ? '154,143,130' : '140,145,154'
+  aura(c,a/2,foot+0.045,spread,0.175,warm,p.cinematic?0.21:0.23)
+  aura(c,a/2,foot-0.012,spread*0.72,0.091,p.cinematic?'204,214,231':'193,187,177',0.095)
   // Soft floor falloff at the spectator side, with very fine matte grain.
   const rng=seedRandom(1947)
-  for(let i=0;i<(c.canvas.width*h)/125;i++){
+  for(let i=0;i<(c.canvas.width*h)/(p.cinematic?390:125);i++){
     const y=foot-0.035+rng()*(1-foot+0.035)
     c.fillStyle=rng()>0.5?'rgba(255,255,255,.018)':'rgba(0,0,0,.045)'
     c.fillRect(rng()*a,y,1/h,1/h)

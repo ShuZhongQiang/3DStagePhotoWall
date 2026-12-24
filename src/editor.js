@@ -95,7 +95,7 @@ export function editor(app) {
   }
   function settings() {
     body.innerHTML = `<section id="look"><h3>舞台氛围</h3><div class="row" id="looks"></div>
-      <p>暗房环绕是照片环绕短片的暖调舞台；极简展厅是安静的美术馆挂画。</p></section>
+      <p>暗房环绕是带空间光、薄雾与动态微尘的电影舞台；极简展厅是安静的美术馆挂画。</p></section>
       <section id="placing"><h3>主角站位</h3><div class="row" id="hero-modes"></div>
       <p>前景特写让半身照也能当主角，照片下缘会延伸出画面，不落在地面上。</p></section>
       <section id="palette"><h3>舞台配色</h3></section>
